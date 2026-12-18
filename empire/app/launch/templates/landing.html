@@ -4,7 +4,7 @@
   <h1>{{ headline }}</h1>
   <p class="sub">{{ copy.subheadline }}</p>
   {% if has_checkout %}
-  <p><a class="btn" href="/go/{{ b.id }}?v={{ variant }}">{{ copy.cta }}</a><span class="price">${{ '%.0f' % price }}</span></p>
+  <p><a class="btn" href="{{ b.site.checkout_url if static else '/go/' ~ b.id ~ '?v=' ~ variant }}">{{ copy.cta }}</a><span class="price">${{ '%.0f' % price }}</span></p>
   {% else %}
   <p class="muted">Launching soon. Leave your email below to hear when it is available.</p>
   {% endif %}
@@ -15,12 +15,12 @@
 <h3>Who it's not for</h3><ul>{% for x in copy.not_for %}<li>{{ x }}</li>{% endfor %}</ul></div>
 {% if b.site.preview %}<div class="card"><h2>Free preview</h2><p class="muted">{{ b.site.preview }}</p></div>{% endif %}
 <div class="card"><h2>FAQ</h2>{% for f in copy.faq %}<p><strong>{{ f.q }}</strong><br>{{ f.a }}</p>{% endfor %}</div>
-<div class="card"><h2>Get updates and free resources</h2>
+{% if not static %}<div class="card"><h2>Get updates and free resources</h2>
 <form method="post" action="/lead/{{ b.id }}">
 <input type="email" name="email" required placeholder="you@example.com">
 <label style="display:block;margin:10px 0;font-size:14px"><input type="checkbox" name="consent" value="yes" required>
 I agree to receive emails from {{ b.brand.brand_name }} about this product. Unsubscribe any time.</label>
-<button class="btn" type="submit">Subscribe</button></form></div>
-{% if has_checkout %}<p style="text-align:center"><a class="btn" href="/go/{{ b.id }}?v={{ variant }}">{{ copy.cta }} — ${{ '%.0f' % price }}</a></p>{% endif %}
-{% if articles %}<div class="card"><h2>Guides</h2><ul>{% for a in articles %}<li><a href="{{ base }}/blog/{{ a.slug }}">{{ a.title }}</a></li>{% endfor %}</ul></div>{% endif %}
+<button class="btn" type="submit">Subscribe</button></form></div>{% endif %}
+{% if has_checkout %}<p style="text-align:center"><a class="btn" href="{{ b.site.checkout_url if static else '/go/' ~ b.id ~ '?v=' ~ variant }}">{{ copy.cta }} — ${{ '%.0f' % price }}</a></p>{% endif %}
+{% if articles %}<div class="card"><h2>Guides</h2><ul>{% for a in articles %}<li><a href="{{ base }}/blog/{{ a.slug }}{{ '/' if static }}">{{ a.title }}</a></li>{% endfor %}</ul></div>{% endif %}
 {% endblock %}

@@ -39,6 +39,10 @@ class Settings:
     redis_url: str | None = field(default_factory=lambda: _env("REDIS_URL"))
     data_dir: Path = field(default_factory=lambda: Path(_env("DATA_DIR", "./data")))
     public_base_url: str = field(default_factory=lambda: _env("PUBLIC_BASE_URL", "http://localhost:8000"))
+    # Where the public storefront sites live. "server": served by the API at /s/<slug>/.
+    # "github": exported as static files to GitHub Pages (no webhooks; sales arrive by API sync).
+    deploy_mode: str = field(default_factory=lambda: _env("DEPLOY_MODE", "server"))
+    site_base_url: str = field(default_factory=lambda: _env("SITE_BASE_URL", ""))
     owner_password: str | None = field(default_factory=lambda: _env("OWNER_PASSWORD"))
     owner_country: str = field(default_factory=lambda: _env("OWNER_COUNTRY", "NP"))
     notify_webhook_url: str | None = field(default_factory=lambda: _env("NOTIFY_WEBHOOK_URL"))
@@ -69,6 +73,15 @@ class Settings:
     hard_max_child_budget_usd: float = field(default_factory=lambda: _float("HARD_MAX_CHILD_BUDGET_USD", 50.0))
     hosting_monthly_usd: float = field(default_factory=lambda: _float("HOSTING_MONTHLY_USD", 0.0))
 
+    @property
+    def webhooks_enabled(self) -> bool:
+        return self.deploy_mode != "github"
+
+    def site_url(self, slug: str) -> str:
+        if self.deploy_mode == "github" and self.site_base_url:
+            return f"{self.site_base_url.rstrip('/')}/{slug}/"
+        return f"{self.public_base_url.rstrip('/')}/s/{slug}/"
+
     def workspace(self, *parts: str) -> Path:
         path = self.data_dir.joinpath("workspaces", *parts)
         path.mkdir(parents=True, exist_ok=True)
@@ -81,7 +94,7 @@ class Settings:
             out.append({"name": "ANTHROPIC_API_KEY", "blocks": "research synthesis, product creation, QA review, marketing content"})
         if not (self.gumroad_access_token or self.lemonsqueezy_api_key):
             out.append({"name": "GUMROAD_ACCESS_TOKEN or LEMONSQUEEZY_API_KEY", "blocks": "listing verification and sales sync"})
-        if not (self.gumroad_ping_secret or self.lemonsqueezy_webhook_secret):
+        if self.webhooks_enabled and not (self.gumroad_ping_secret or self.lemonsqueezy_webhook_secret):
             out.append({"name": "GUMROAD_PING_SECRET or LEMONSQUEEZY_WEBHOOK_SECRET", "blocks": "real-time sale webhooks"})
         if not self.owner_password:
             out.append({"name": "OWNER_PASSWORD", "blocks": "dashboard login (a random one is generated per boot)"})

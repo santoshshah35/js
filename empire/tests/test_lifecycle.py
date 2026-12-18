@@ -158,3 +158,32 @@ def test_full_business_lifecycle(env):
 
     r = client.get("/api/summary", auth=AUTH)
     assert r.json()["counts"]["spawns"] == 2
+
+    # --- GitHub Pages export ------------------------------------------------------
+    from app.export import export_static
+    out = env / "_site"
+    with db.session_scope() as s:
+        assert export_static(s, out, "https://user.github.io/js") == [slug]
+    landing = (out / slug / "index.html").read_text()
+    assert "https://ledgerleaf.lemonsqueezy.com/buy/abc" in landing       # direct checkout link
+    assert "sendBeacon" not in landing and "/lead/" not in landing     # no server-only features
+    assert f'href="/js/{slug}/privacy/"' in landing
+    assert (out / slug / "blog" / art_slug / "index.html").exists()
+    assert (out / slug / "refunds" / "index.html").exists()
+    assert "https://user.github.io/js/" in (out / slug / "sitemap.xml").read_text()
+    exported = "".join(f.read_text(errors="ignore") for f in out.rglob("*") if f.is_file())
+    assert "buyer@example.com" not in exported and "net_profit" not in exported and ".zip" not in exported
+
+    # --- ephemeral disk: product files come back from the database -------------------
+    import shutil
+    from pathlib import Path
+    from app.products.builder import restore_files
+    with db.session_scope() as s:
+        p = s.query(Product).filter(Product.business_id == bid).one()
+        shutil.rmtree(Path(p.files[0]).parent.parent)
+        assert not Path(p.files[0]).exists()
+        restore_files(p)
+        assert all(Path(f).exists() for f in p.files) and Path(p.bundle_path).exists()
+        pid = p.id
+    dl = client.get(f"/download/product/{pid}", auth=AUTH)
+    assert dl.status_code == 200 and dl.content[:2] == b"PK"

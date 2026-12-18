@@ -126,6 +126,8 @@ def review(db: Session, agent: Agent, business: Business, opp: Opportunity, prod
 
 
 def run(db: Session, agent: Agent, business: Business, opp: Opportunity, product: Product) -> dict:
+    from app.products.builder import restore_files
+    restore_files(product)
     checks, text = automated_checks(product)
     rev = review(db, agent, business, opp, product, text) if all(c["passed"] for c in checks) else None
     passed = all(c["passed"] for c in checks) and rev is not None and all(rev[k] >= PASS_MIN for k in RUBRIC)

@@ -35,7 +35,7 @@ from app.sales import agent as sales
 
 log = logging.getLogger("empire.orchestrator")
 CHECKOUT_HOSTS = ("gumroad.com", "lemonsqueezy.com")
-RECURRING = {"live:sync_sales": timedelta(hours=6), "live:growth": timedelta(days=1),
+RECURRING = {"live:sync_sales": timedelta(hours=1), "live:growth": timedelta(days=1),
              "live:review": timedelta(days=1)}
 
 
@@ -117,6 +117,7 @@ def stage_launch_prep(db, biz: Business, ctx: Context):
     agent = role_agent(db, biz, "sales")
     opp = db.get(Opportunity, biz.opportunity_id)
     product = latest_product(db, biz)
+    builder.restore_files(product)
     site.prepare(db, agent, biz, opp, product)
     biz.stage = "awaiting_listing"
 
@@ -162,7 +163,7 @@ def stage_awaiting_listing(db, biz: Business, ctx: Context):
     biz.launched_at = utcnow()
     for kind in RECURRING:
         db.add(Task(agent_id=biz.agent_id, business_id=biz.id, kind=kind, run_after=utcnow()))
-    ops.record(db, "launch.live", f"{biz.name} is LIVE at {config.settings.public_base_url}/s/{biz.slug}/ "
+    ops.record(db, "launch.live", f"{biz.name} is LIVE at {config.settings.site_url(biz.slug)} "
                f"(checkout: {url}, listing {listing.status})", business_id=biz.id, notify=True)
 
 

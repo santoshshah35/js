@@ -19,11 +19,11 @@ article h1{font-size:34px}article{background:#fff;padding:30px 36px;border-radiu
 <header><div class="wrap"><a class="brand" href="{{ base }}/">{{ b.brand.brand_name or b.name }}</a></div></header>
 <main class="wrap">{% block body %}{% endblock %}</main>
 <footer><div class="wrap">&copy; {{ b.brand.brand_name or b.name }} ·
-<a href="{{ base }}/privacy">Privacy</a> · <a href="{{ base }}/terms">Terms</a> · <a href="{{ base }}/refunds">Refunds</a> ·
-<a href="{{ base }}/blog">Guides</a></div></footer>
-<script>
+<a href="{{ base }}/privacy{{ '/' if static }}">Privacy</a> · <a href="{{ base }}/terms{{ '/' if static }}">Terms</a> · <a href="{{ base }}/refunds{{ '/' if static }}">Refunds</a> ·
+<a href="{{ base }}/blog{{ '/' if static }}">Guides</a></div></footer>
+{% if not static %}<script>
 (function(){try{var d={p:location.pathname,r:document.referrer||null,v:{{ (variant|default(None))|tojson }},
 u:new URLSearchParams(location.search).get('utm_source')};
 navigator.sendBeacon('/t/{{ b.id }}',new Blob([JSON.stringify(d)],{type:'application/json'}));}catch(e){}})();
-</script>
+</script>{% endif %}
 </body></html>

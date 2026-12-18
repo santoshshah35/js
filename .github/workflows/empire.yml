@@ -1,0 +1,80 @@
+# Runs the autonomous agents every hour on GitHub Actions and publishes the
+# storefront sites to GitHub Pages. State lives in an external Postgres
+# (DATABASE_URL secret) because Actions runners are wiped after each run.
+#
+# One-time setup (repo Settings):
+#   Pages   -> Build and deployment -> Source: "GitHub Actions"
+#   Secrets -> Actions -> add DATABASE_URL, ANTHROPIC_API_KEY and your
+#              LEMONSQUEEZY_* or GUMROAD_* keys (see empire/README.md)
+name: empire
+
+on:
+  schedule:
+    - cron: "17 * * * *"   # hourly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: empire           # never two runs at once (replaces the Redis lock)
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: empire
+    env:
+      DEPLOY_MODE: github
+      SITE_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+      DATA_DIR: /tmp/empire-data
+      LOG_LEVEL: WARNING     # public repo => public logs; keep business numbers out of them
+      OWNER_COUNTRY: NP
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      LEMONSQUEEZY_API_KEY: ${{ secrets.LEMONSQUEEZY_API_KEY }}
+      LEMONSQUEEZY_STORE_ID: ${{ secrets.LEMONSQUEEZY_STORE_ID }}
+      GUMROAD_ACCESS_TOKEN: ${{ secrets.GUMROAD_ACCESS_TOKEN }}
+      NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
+      HOSTING_MONTHLY_USD: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check required secrets
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Add the DATABASE_URL secret (free Postgres, e.g. Neon). See empire/README.md"; exit 1
+          fi
+          [ -n "$ANTHROPIC_API_KEY" ] || echo "::warning::ANTHROPIC_API_KEY missing: agents will wait"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: empire/requirements.txt
+
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Run agents (until no more progress this hour)
+        run: python -m app.worker --once
+
+      - name: Export storefront sites
+        run: python -m app.export --out _site
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: empire/_site
+      - id: deploy
+        uses: actions/deploy-pages@v4

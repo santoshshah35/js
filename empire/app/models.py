@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -28,7 +28,7 @@ class Agent(Base):
     name: Mapped[str] = mapped_column(String(120))
     role: Mapped[str] = mapped_column(String(20))  # master|business|product|growth|sales|manager
     parent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id"), nullable=True)
-    business_id: Mapped[str | None] = mapped_column(ForeignKey("businesses.id", use_alter=True), nullable=True)
+    business_id: Mapped[str | None] = mapped_column(ForeignKey("businesses.id", use_alter=True, name="fk_agents_business_id"), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active")  # active|paused|terminated
     objective: Mapped[str] = mapped_column(Text, default="")
     budget_limit_usd: Mapped[float] = mapped_column(Float, default=0.0)
@@ -116,6 +116,7 @@ class Product(Base):
     spec: Mapped[dict] = mapped_column(JSON, default=dict)
     files: Mapped[list] = mapped_column(JSON, default=list)
     bundle_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    bundle_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # survives ephemeral disks
     qa_report: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 

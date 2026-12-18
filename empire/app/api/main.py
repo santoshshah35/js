@@ -198,9 +198,13 @@ def events_page(db: Session = Depends(dbm.get_db), _=Depends(owner)):
 @app.get("/download/product/{pid}")
 def download_product(pid: str, db: Session = Depends(dbm.get_db), _=Depends(owner)):
     p = db.get(Product, pid) or _404()
+    name = Path(p.bundle_path or f"{p.id}.zip").name
+    if p.bundle_data:
+        return Response(p.bundle_data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
     if not p.bundle_path or not Path(p.bundle_path).exists():
         _404()
-    return FileResponse(p.bundle_path, filename=Path(p.bundle_path).name)
+    return FileResponse(p.bundle_path, filename=name)
 
 
 # =============================================================== owner actions

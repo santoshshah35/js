@@ -95,8 +95,10 @@ def prepare(db: Session, agent: Agent, business: Business, opp: Opportunity, pro
                 f"Upload the delivery file: {product.bundle_path}",
                 "Paste the listing description below.",
                 "Publish it, then submit the provider, product ID and checkout URL here.",
-                f"Gumroad: set Settings > Advanced > Ping URL to {config.settings.public_base_url}/webhooks/gumroad/<GUMROAD_PING_SECRET>. "
-                f"Lemon Squeezy: add a webhook to {config.settings.public_base_url}/webhooks/lemonsqueezy for order_created and order_refunded.",
+                (f"Gumroad: set Settings > Advanced > Ping URL to {config.settings.public_base_url}/webhooks/gumroad/<GUMROAD_PING_SECRET>. "
+                 f"Lemon Squeezy: add a webhook to {config.settings.public_base_url}/webhooks/lemonsqueezy for order_created and order_refunded.")
+                if config.settings.webhooks_enabled else
+                "No webhook needed: sales are pulled from the provider's API every hour (make sure its API key is set).",
             ],
             "product_name": product.name, "price_usd": price, "delivery_file": product.bundle_path,
             "listing_description": copy["listing_description"],
@@ -116,13 +118,15 @@ def _preview(product: Product) -> str:
     return ""
 
 
-def render_landing(business: Business, variant: str, articles: list[ContentPiece]) -> str:
+def render_landing(business: Business, variant: str, articles: list[ContentPiece], *,
+                   static: bool = False, base: str | None = None) -> str:
     return TEMPLATES.get_template("landing.html").render(
         b=business, copy=business.site["copy"], headline=business.site["copy"][f"headline_{variant}"],
         variant=variant, price=business.site["price_usd"], has_checkout=bool(business.site.get("checkout_url")),
-        articles=articles, base=f"/s/{business.slug}")
+        articles=articles, base=base if base is not None else f"/s/{business.slug}", static=static)
 
 
-def render_page(business: Business, name: str, **extra) -> str:
-    return TEMPLATES.get_template(f"{name}.html").render(b=business, base=f"/s/{business.slug}",
-                                                         copy=business.site.get("copy", {}), **extra)
+def render_page(business: Business, name: str, *, static: bool = False, base: str | None = None, **extra) -> str:
+    return TEMPLATES.get_template(f"{name}.html").render(
+        b=business, base=base if base is not None else f"/s/{business.slug}",
+        copy=business.site.get("copy", {}), static=static, **extra)

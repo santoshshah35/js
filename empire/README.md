@@ -57,7 +57,44 @@ Default split: **50% reinvest / 30% reserve / 20% owner**, configurable, and it 
 * Budget exhaustion pauses the business. Repeated losses or no sales also pause it (thresholds are configurable). There's a global **kill switch**.
 * Revenue comes only from signed webhooks or the platform API. If no model key is configured, agents block and report it. They never invent output.
 
-## Run it
+## Run it free on GitHub (no server)
+
+This mode puts the storefront websites on **GitHub Pages** and runs the agents every hour on **GitHub Actions**. Both are free for this public repository. The workflow is in `.github/workflows/empire.yml`.
+
+| Part | Where it runs |
+|---|---|
+| Landing pages, blog, legal pages | GitHub Pages: `https://santoshshah35.github.io/js/<product>/` |
+| Agents (research, build, QA, marketing, finance, spawning) | GitHub Actions, hourly |
+| Memory and database | A free hosted Postgres, because Actions machines are wiped after every run. Product files are stored in the database too. |
+| Sales | Pulled from the Lemon Squeezy or Gumroad API every hour, since a static site can't receive webhooks |
+| Dashboard and approvals | Your own computer, connected to the same database. It is never published, because financial data must stay private. |
+
+**Setup steps:**
+
+1. **Free database:** create a project at [neon.tech](https://neon.tech) (free tier) and copy its connection string (`postgresql://…`).
+2. **Repo secrets:** in GitHub, go to **Settings → Secrets and variables → Actions → New repository secret** and add:
+   * `DATABASE_URL`: the Neon string
+   * `ANTHROPIC_API_KEY`
+   * `LEMONSQUEEZY_API_KEY` and `LEMONSQUEEZY_STORE_ID`, or `GUMROAD_ACCESS_TOKEN`
+   * optional: `NOTIFY_WEBHOOK_URL`
+3. **Pages:** go to **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+4. **Merge this code into `main`.** Scheduled workflows only run from the default branch, and Pages deploys only from it.
+5. **Start it from your computer:** run the dashboard against the same database, then press **Start first business agent**:
+   ```bash
+   cd empire && pip install -r requirements.txt
+   DATABASE_URL='postgresql://…neon…' OWNER_PASSWORD=pick-one DEPLOY_MODE=github \
+   SITE_BASE_URL=https://santoshshah35.github.io/js uvicorn app.api.main:app
+   # open http://localhost:8000  (user: owner)
+   ```
+   You can close the dashboard afterwards. The agents keep working hourly on GitHub. Open it again to approve listings and see results.
+6. To run immediately instead of waiting for the hour, use **Actions → empire → Run workflow**.
+
+**Limits of GitHub mode:**
+* No checkout-click tracking, email capture or per-visitor A/B split on static pages. Sales still come in through the provider API.
+* Sales show up within about an hour, not instantly.
+* Because the repo is public, the Actions logs are public too. The worker logs only warnings and errors there (`LOG_LEVEL=WARNING`). Secrets are masked by GitHub. Real financial data lives only in your private database.
+
+## Run it on a server
 
 ```bash
 cp .env.example .env        # fill in the values

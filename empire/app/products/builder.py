@@ -286,9 +286,28 @@ def build(db: Session, agent: Agent, business: Business, opp: Opportunity, feedb
     product.spec = spec
     product.files = [str(f) for f in files]
     product.bundle_path = str(bundle(product, files, brand))
+    product.bundle_data = Path(product.bundle_path).read_bytes()
     ops.record(db, "product.built", f"Built {product.kind} '{product.name}' v{product.version}",
                agent_id=agent.id, business_id=business.id, data={"files": product.files})
     return product
+
+
+def restore_files(product: Product) -> None:
+    """Re-create product files from the stored bundle if the disk was wiped (e.g. a new CI runner)."""
+    if not product.bundle_data:
+        return
+    missing = [f for f in product.files if not Path(f).exists()]
+    if product.bundle_path and not Path(product.bundle_path).exists():
+        Path(product.bundle_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(product.bundle_path).write_bytes(product.bundle_data)
+    if missing:
+        import io
+        with zipfile.ZipFile(io.BytesIO(product.bundle_data)) as z:
+            names = set(z.namelist())
+            for f in missing:
+                if Path(f).name in names:
+                    Path(f).parent.mkdir(parents=True, exist_ok=True)
+                    Path(f).write_bytes(z.read(Path(f).name))
 
 
 def ensure_workspace(agent: Agent) -> None:

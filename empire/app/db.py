@@ -22,6 +22,10 @@ def init_engine(url: str | None = None):
     """(Re)create the engine. Called at import time and by tests."""
     global _engine, _SessionLocal
     url = url or config.settings.database_url
+    # Hosted Postgres (Neon, Supabase, ...) hands out postgres:// URLs; use the psycopg 3 driver.
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            url = "postgresql+psycopg://" + url[len(prefix):]
     kwargs: dict = {"pool_pre_ping": True, "future": True}
     if url.startswith("sqlite"):
         db_path = url.replace("sqlite:///", "")

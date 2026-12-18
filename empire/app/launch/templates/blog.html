@@ -1,2 +1,2 @@
 {% extends "site_base.html" %}
-{% block body %}<h1>Guides</h1><ul>{% for a in articles %}<li><a href="{{ base }}/blog/{{ a.slug }}">{{ a.title }}</a></li>{% else %}<li>No articles yet.</li>{% endfor %}</ul>{% endblock %}
+{% block body %}<h1>Guides</h1><ul>{% for a in articles %}<li><a href="{{ base }}/blog/{{ a.slug }}{{ '/' if static }}">{{ a.title }}</a></li>{% else %}<li>No articles yet.</li>{% endfor %}</ul>{% endblock %}

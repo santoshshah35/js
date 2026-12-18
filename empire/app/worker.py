@@ -7,6 +7,7 @@ exactly where it left off (pending tasks keep their retry schedule).
 from __future__ import annotations
 
 import logging
+import os
 import signal
 import time
 
@@ -23,7 +24,7 @@ def _stop(*_):
 
 
 def run_forever() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(name)s %(message)s")
     db.create_all()
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
@@ -56,5 +57,32 @@ def run_forever() -> None:
     log.info("worker stopped")
 
 
+def run_once(max_ticks: int = 12) -> None:
+    """For scheduled CI runners (GitHub Actions): tick until nothing more can progress now.
+
+    Several ticks per run let one job carry a business through several stages
+    (research -> build -> QA -> launch prep) instead of one stage per hour.
+    """
+    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    db.create_all()
+    ctx = Context()
+    for i in range(max_ticks):
+        with db.session_scope() as s:
+            before = _progress_marker(s)
+            result = tick(s, ctx)
+        log.info("tick %d: %s", i + 1, result)
+        with db.session_scope() as s:
+            if result.get("status") != "ok" or _progress_marker(s) == before:
+                break
+
+
+def _progress_marker(s) -> tuple:
+    from sqlalchemy import func
+    from app.models import Business, Task
+    return (tuple(sorted((b.id, b.stage) for b in s.query(Business).all())),
+            s.query(func.count(Task.id)).filter(Task.status.in_(("done", "failed"))).scalar())
+
+
 if __name__ == "__main__":
-    run_forever()
+    import sys
+    run_once() if "--once" in sys.argv else run_forever()

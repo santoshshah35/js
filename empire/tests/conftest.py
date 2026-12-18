@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/test.db")
+    # TEST_DATABASE_URL=postgresql://... runs the suite against a real Postgres (tables are reset per test).
+    monkeypatch.setenv("DATABASE_URL", os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{tmp_path}/test.db")
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("OWNER_PASSWORD", "test-pass")
     monkeypatch.setenv("LEMONSQUEEZY_API_KEY", "test-key")
@@ -22,6 +23,10 @@ def env(tmp_path, monkeypatch):
     from app import config, db, llm
     config.reload_settings()
     db.init_engine()
+    if os.environ.get("TEST_DATABASE_URL"):
+        from sqlalchemy import text
+        with db.engine().begin() as conn:
+            conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
     db.create_all()
     yield tmp_path
     llm.set_backend(None)
