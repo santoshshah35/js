@@ -1,0 +1,47 @@
+# 24/7 deployment: PostgreSQL + API/dashboard + background worker.
+# `restart: unless-stopped` restarts crashed services automatically.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: money_engine
+      POSTGRES_USER: engine
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U engine -d money_engine"]
+      interval: 10s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://engine:${POSTGRES_PASSWORD}@db:5432/money_engine
+      SITES_DIR: /srv/data/sites
+      WORKSPACES_DIR: /srv/data/workspaces
+    volumes: [appdata:/srv/data]
+    ports: ["8000:8000"]
+    depends_on: {db: {condition: service_healthy}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      retries: 3
+
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://engine:${POSTGRES_PASSWORD}@db:5432/money_engine
+      SITES_DIR: /srv/data/sites
+      WORKSPACES_DIR: /srv/data/workspaces
+    volumes: [appdata:/srv/data]
+    depends_on: {db: {condition: service_healthy}}
+
+volumes:
+  pgdata:
+  appdata:

@@ -1,0 +1,92 @@
+"""Business Builder Agent: plan -> brand -> product -> landing page -> payment link."""
+from __future__ import annotations
+
+import os
+import secrets
+
+from sqlalchemy import select
+
+from app import config
+from app.agents.common import STR, arr, mock_mode, strict_schema, workspace
+from app.core import notify
+from app.integrations import sites, stripe_client
+from app.llm import complete_json
+from app.models import Agent, Business, Opportunity
+from app.safety import require_approval, require_permission
+
+SECTION = strict_schema({"heading": STR, "paragraphs": arr(STR), "bullets": arr(STR)})
+
+PLAN_SCHEMA = strict_schema({
+    "brand_name": STR, "tagline": STR, "headline": STR, "subheadline": STR, "cta": STR,
+    "seo_title": STR, "meta_description": STR, "keywords": arr(STR), "benefits": arr(STR),
+    "faq": arr(strict_schema({"q": STR, "a": STR})),
+    "product_outline": arr(strict_schema({"heading": STR, "summary": STR})),
+    "target_customer": STR, "positioning_vs_competitors": STR, "marketing_plan": arr(STR),
+    "success_metrics": arr(STR),
+})
+PRODUCT_SCHEMA = strict_schema({"title": STR, "sections": arr(SECTION)})
+
+PLAN_SYSTEM = """You are the business builder agent. Turn the opportunity into a concise business plan and
+landing-page copy. Copy must be honest: no fake testimonials, no invented statistics, no income guarantees,
+no urgency tricks, no claims the product cannot back up. Brand names must be original (no trademarks)."""
+PRODUCT_SYSTEM = """You write the actual digital product a customer pays for. It must be genuinely useful,
+specific and actionable, practical rather than generic, and match the promised outline exactly.
+No regulated advice (medical/legal/financial). Write the complete product, not a summary."""
+
+
+def run(s, agent: Agent, task) -> dict:
+    opp = s.scalar(select(Opportunity).where(Opportunity.agent_id == agent.id, Opportunity.status == "selected")
+                   .order_by(Opportunity.id.desc()))
+    if opp is None:
+        agent.stage = "research"
+        return {"error": "no selected opportunity; back to research"}
+    biz = s.scalar(select(Business).where(Business.opportunity_id == opp.id))
+    if biz is None:
+        if not opp.scores.get("fully_automatable"):
+            # selling a service someone must deliver is a commitment the owner has to approve
+            require_approval(s, agent.id, "human_fulfilled_service", opportunity_id=opp.id)
+        plan = complete_json(s, agent, "builder", "business_plan", PLAN_SYSTEM,
+                             f"Opportunity: {opp.title}\nNiche: {opp.niche}\nDescription: {opp.description}\n"
+                             f"Offer: {opp.offer}\nPrice: ${opp.price_usd:.0f}\nDetails: {opp.scores}",
+                             PLAN_SCHEMA)
+        slug = sites.slugify(plan["brand_name"])
+        if s.scalar(select(Business).where(Business.slug == slug)):
+            slug = f"{slug}-{secrets.token_hex(2)}"
+        biz = Business(agent_id=agent.id, opportunity_id=opp.id, name=plan["brand_name"][:120], slug=slug,
+                       niche=opp.niche, category=opp.category, plan=plan, price_usd=opp.price_usd,
+                       simulated=mock_mode(), launch_steps={"plan": True})
+        s.add(biz)
+        s.flush()
+
+    steps = dict(biz.launch_steps)
+    if not steps.get("product"):
+        require_permission(s, "builder", "generate_product", agent.id)
+        product = complete_json(s, agent, "builder", "product", PRODUCT_SYSTEM,
+                                f"Product: {biz.name} — {biz.plan['tagline']}\nCustomer: {biz.plan['target_customer']}\n"
+                                f"Outline to deliver in full: {biz.plan['product_outline']}", PRODUCT_SCHEMA)
+        path = os.path.join(workspace(agent), "products", f"{biz.slug}.html")
+        with open(path, "w") as f:
+            f.write(f"<h1>{product['title']}</h1>" + sites.render_sections(product["sections"]))
+        steps["product"] = True
+        steps["product_path"] = path
+
+    if not steps.get("payment"):
+        if config.settings.stripe_secret_key:
+            require_permission(s, "builder", "stripe_create_payment_link", agent.id)
+            link = stripe_client.create_payment_link(biz, f"{sites.site_url(biz.slug)}thanks")
+            biz.stripe_product_id, biz.stripe_price_id = link["product_id"], link["price_id"]
+            biz.payment_link_id, biz.payment_link_url = link["link_id"], link["url"]
+            steps["payment"] = True
+        elif not steps.get("payment_notice"):
+            notify(s, f"Business '{biz.name}' is ready but cannot take payments: set STRIPE_SECRET_KEY.", "warn")
+            steps["payment_notice"] = True
+
+    require_permission(s, "builder", "publish_site", agent.id)
+    biz.site_url = sites.publish_landing(biz)
+    steps["site"] = True
+    steps["analytics"] = True  # first-party page-view / checkout-click counters
+    biz.launch_steps = steps
+    biz.status = "live" if steps.get("payment") else "site_published"
+    agent.stage = "operating"
+    notify(s, f"Business '{biz.name}' {biz.status}: {biz.site_url}")
+    return {"business_id": biz.id, "status": biz.status, "url": biz.site_url}
