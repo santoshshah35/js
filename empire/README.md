@@ -114,6 +114,6 @@ Tests: `pytest`. The end-to-end test drives the whole lifecycle with a fake mode
 |---|---|
 | `ANTHROPIC_API_KEY` | everything the agents write or decide |
 | `LEMONSQUEEZY_API_KEY` + `LEMONSQUEEZY_STORE_ID` + `LEMONSQUEEZY_WEBHOOK_SECRET` (or Gumroad `GUMROAD_ACCESS_TOKEN` / `GUMROAD_SELLER_ID` / `GUMROAD_PING_SECRET`) | listing verification, sales sync, webhooks |
-| `PUBLIC_BASE_URL` | a public HTTPS URL, so customers can reach landing pages and platforms can reach webhooks |
+| `PUBLIC_BASE_URL` | server mode only: a public HTTPS URL, so customers can reach landing pages and platforms can reach webhooks |
 | `OWNER_PASSWORD`, `POSTGRES_PASSWORD` | dashboard and database |
 | `NOTIFY_WEBHOOK_URL` (optional) | alerts for approvals, sales and errors |
