@@ -52,6 +52,13 @@ class Settings:
     smtp_from: str | None = field(default_factory=lambda: _env("SMTP_FROM"))
     business_postal_address: str | None = field(default_factory=lambda: _env("BUSINESS_POSTAL_ADDRESS"))
 
+    # Website hosting: "local" (served by this API at /s/<slug>/) or "cloudflare_pages"
+    site_host: str = field(default_factory=lambda: _env("SITE_HOST", "local"))
+    cloudflare_api_token: str | None = field(default_factory=lambda: _env("CLOUDFLARE_API_TOKEN"))
+    cloudflare_account_id: str | None = field(default_factory=lambda: _env("CLOUDFLARE_ACCOUNT_ID"))
+    wrangler_cmd: str = field(default_factory=lambda: _env("WRANGLER_CMD", "npx --yes wrangler@4"))
+    support_email: str | None = field(default_factory=lambda: _env("SUPPORT_EMAIL"))
+
     # Notifications (generic JSON webhook, e.g. Slack/Discord/n8n)
     notify_webhook_url: str | None = field(default_factory=lambda: _env("NOTIFY_WEBHOOK_URL"))
 
@@ -61,6 +68,13 @@ class Settings:
     @property
     def is_production(self) -> bool:
         return self.mode == "production"
+
+    @property
+    def api_is_public(self) -> bool:
+        """True when PUBLIC_BASE_URL is an https URL the internet can reach (not localhost).
+        Forms, checkout-click tracking and the post-payment download page need this."""
+        u = self.public_base_url.lower()
+        return u.startswith("https://") and not any(h in u for h in ("localhost", "127.0.0.1", "0.0.0.0"))
 
     def integration_status(self) -> dict[str, bool]:
         """Which integrations have credentials. Values are never exposed."""
@@ -72,6 +86,7 @@ class Settings:
             "smtp": bool(self.smtp_host and self.smtp_from),
             "notify_webhook": bool(self.notify_webhook_url),
             "admin_token": bool(self.admin_token),
+            "cloudflare_pages": bool(self.cloudflare_api_token and self.cloudflare_account_id),
         }
 
 

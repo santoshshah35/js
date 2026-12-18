@@ -1,6 +1,14 @@
+FROM node:22-slim AS node
+
 FROM python:3.13-slim
 WORKDIR /srv
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# Node + Wrangler, used to upload sites when SITE_HOST=cloudflare_pages
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && npm install -g wrangler@4 && npm cache clean --force
+ENV WRANGLER_CMD=wrangler WRANGLER_SEND_METRICS=false
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app

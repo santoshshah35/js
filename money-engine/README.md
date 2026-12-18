@@ -68,6 +68,35 @@ the session with Stripe, records the sale and shows the product. Service busines
 clients) are still researched and scored. Selecting one needs owner approval (`human_fulfilled_service`),
 because a person must deliver the work.
 
+## Website hosting
+`SITE_HOST=cloudflare_pages` publishes each business as its own Cloudflare Pages project. Every site gets
+a free HTTPS address, `https://<business-name>.pages.dev/`. The engine creates the project through Cloudflare's API
+and uploads the pages with Wrangler. It redeploys whenever the marketing agent adds an article. The free plan allows 100
+projects per account. During your first 48 hours on Pages, Cloudflare limits how many new projects you can create.
+`SITE_HOST=local` serves the sites from this server at `/s/<slug>/` instead.
+
+Cloudflare's Pages docs list no ban on selling (I checked the published limits page). I couldn't read Cloudflare's
+general terms from the build environment, so read them yourself before going live.
+**Why not GitHub Pages:** GitHub's rules say Pages "is not intended for or allowed to be used as a free web-hosting service
+to run your online business, e-commerce site, or any other website that is primarily directed at either facilitating
+commercial transactions…". The code can still live on GitHub.
+
+The sites are static, so what works depends on whether this engine's server is reachable from the internet
+(an `https://` `PUBLIC_BASE_URL`):
+
+| | Engine server public | Engine on a private machine |
+|---|---|---|
+| Buy button | Goes through `/s/<slug>/buy` (counts clicks), then to Stripe | Goes straight to Stripe |
+| After payment | Download page `/s/<slug>/thanks` (checked with Stripe) | Stripe confirmation page, then the worker **emails** the product (needs `SMTP_*`) |
+| Contact / signup | Forms post to the engine; the support agent answers | `mailto:` link to `SUPPORT_EMAIL`, no signup form |
+| Page views | Counted by a 1×1 pixel | Not counted |
+
+If neither a public server nor SMTP is configured, the builder **won't enable payments**, because nobody could receive
+what they paid for.
+
+The agents themselves still need a machine that is always on, such as a small VPS or a computer you leave running.
+Cloudflare hosts only the websites.
+
 ## Safety controls
 - **Kill switch**: the dashboard's EMERGENCY STOP blocks all spending and task execution and cancels queued tasks.
 - **Spending**: each agent has a daily limit and a total budget. There is also a global daily limit. Any spend ≥ `approval_threshold` needs owner approval.
@@ -85,8 +114,9 @@ because a person must deliver the work.
 | `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY` + `LLM_PROVIDER=openai`) | All agent thinking | Production cannot run; dev can use `LLM_PROVIDER=mock` |
 | `STRIPE_SECRET_KEY` | Payment links and revenue sync | Businesses publish sites but cannot take payments (`site_published`) |
 | `STRIPE_WEBHOOK_SECRET` | Instant revenue via `/webhooks/stripe` | Polling sync every 15 min still works |
-| `PUBLIC_BASE_URL` + a domain/HTTPS | Stripe redirects and SEO | Sites only reachable locally |
-| `SMTP_*`, `BUSINESS_POSTAL_ADDRESS` | Support replies and opt-in emails | Replies stored as `drafted` |
+| `SITE_HOST=cloudflare_pages`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (permission: Account › Cloudflare Pages › Edit) | Public websites on `*.pages.dev` | Sites are served by this server (`SITE_HOST=local`) |
+| `PUBLIC_BASE_URL` (https, public) | Download page, forms, click/view tracking | Products are delivered by email instead (see Website hosting) |
+| `SMTP_*`, `BUSINESS_POSTAL_ADDRESS`, `SUPPORT_EMAIL` | Product delivery by email, support replies, opt-in emails | Replies stored as `drafted`; with no public server, payments stay off |
 | `ADMIN_TOKEN` | Dashboard/API auth (required in production) | Dev only: API open |
 | `NOTIFY_WEBHOOK_URL` | Slack/Discord/n8n alerts | Alerts appear only on the dashboard |
 

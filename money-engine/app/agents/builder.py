@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app import config
 from app.agents.common import STR, arr, mock_mode, strict_schema, workspace
 from app.core import notify
-from app.integrations import sites, stripe_client
+from app.integrations import hosting, sites, stripe_client
 from app.llm import complete_json
 from app.models import Agent, Business, Opportunity
 from app.safety import require_approval, require_permission
@@ -70,21 +70,26 @@ def run(s, agent: Agent, task) -> dict:
         steps["product"] = True
         steps["product_path"] = path
 
+    biz.launch_steps = steps
     if not steps.get("payment"):
-        if config.settings.stripe_secret_key:
+        mode = stripe_client.delivery_mode()
+        if config.settings.stripe_secret_key and mode:
             require_permission(s, "builder", "stripe_create_payment_link", agent.id)
-            link = stripe_client.create_payment_link(biz, f"{sites.site_url(biz.slug)}thanks")
+            link = stripe_client.create_payment_link(biz)
             biz.stripe_product_id, biz.stripe_price_id = link["product_id"], link["price_id"]
             biz.payment_link_id, biz.payment_link_url = link["link_id"], link["url"]
-            steps["payment"] = True
+            steps["payment"], steps["delivery"] = True, link["delivery"]
         elif not steps.get("payment_notice"):
-            notify(s, f"Business '{biz.name}' is ready but cannot take payments: set STRIPE_SECRET_KEY.", "warn")
+            why = ("set STRIPE_SECRET_KEY" if not config.settings.stripe_secret_key else
+                   "no way to deliver the product: make PUBLIC_BASE_URL a public https URL or configure SMTP")
+            notify(s, f"Business '{biz.name}' is ready but cannot take payments: {why}.", "warn")
             steps["payment_notice"] = True
+        biz.launch_steps = steps
 
     require_permission(s, "builder", "publish_site", agent.id)
-    biz.site_url = sites.publish_landing(biz)
-    steps["site"] = True
-    steps["analytics"] = True  # first-party page-view / checkout-click counters
+    hosting.publish_site(s, biz)
+    steps = dict(biz.launch_steps)
+    steps["analytics"] = config.settings.site_host == "local" or config.settings.api_is_public
     biz.launch_steps = steps
     biz.status = "live" if steps.get("payment") else "site_published"
     agent.stage = "operating"

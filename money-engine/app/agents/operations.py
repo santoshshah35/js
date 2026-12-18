@@ -9,9 +9,9 @@ from app import config
 from app.agents.common import BOOL, STR, arr, strict_schema
 from app.core import notify
 from app.finance import agent_pnl, apply_profit_share
-from app.integrations import email_client, sites, stripe_client
+from app.integrations import email_client, hosting, sites, stripe_client
 from app.llm import complete_json
-from app.models import Agent, Business, ContentPiece, Inquiry, Lead
+from app.models import Agent, Business, ContentPiece, Delivery, Inquiry, Lead, now
 from app.safety import ApprovalRequired, mark_executed, require_approval, require_permission
 
 
@@ -49,8 +49,8 @@ def marketing(s, agent: Agent, task) -> dict:
                              published=True)
         s.add(piece)
         s.flush()
-        sites.publish_article(biz, piece)
-        sites.publish_landing(biz, existing + [piece])
+        require_permission(s, "marketing", "publish_site", agent.id)
+        hosting.publish_site(s, biz)
         out.append(piece.id)
     return {"articles": out}
 
@@ -60,6 +60,8 @@ def sales(s, agent: Agent, task) -> dict:
     """Follow up opt-in leads (allowed) and queue cold outreach for owner approval (never automatic)."""
     sent, pending_cold = 0, 0
     for biz in _businesses(s, agent):
+        if not (config.settings.api_is_public or config.settings.site_host == "local"):
+            continue  # marketing email needs a working unsubscribe link on a public server
         unsub = f"{config.settings.public_base_url}/api/public/{biz.slug}/unsubscribe"
         optin = s.scalars(select(Lead).where(Lead.business_id == biz.id, Lead.consent.is_(True),
                                              Lead.unsubscribed.is_(False), Lead.stage == "new")).all()
@@ -69,7 +71,7 @@ def sales(s, agent: Agent, task) -> dict:
             require_permission(s, "sales", "send_email_optin", agent.id)
             email_client.send(lead.email, f"{biz.name} is available",
                               f"Hi,\n\nThanks for subscribing. {biz.plan.get('tagline', '')}\n\n"
-                              f"{sites.site_url(biz.slug)}", marketing=True, unsubscribe_url=f"{unsub}?e={lead.email}")
+                              f"{biz.site_url}", marketing=True, unsubscribe_url=f"{unsub}?e={lead.email}")
             lead.stage = "contacted"
             sent += 1
         cold = s.scalars(select(Lead).where(Lead.business_id == biz.id, Lead.consent.is_(False),
@@ -85,7 +87,7 @@ def sales(s, agent: Agent, task) -> dict:
             if email_client.configured():
                 for lead in cold:
                     email_client.send(lead.email, f"{biz.name}", f"Hi,\n\n{biz.plan.get('subheadline', '')}\n\n"
-                                      f"{sites.site_url(biz.slug)}", marketing=True,
+                                      f"{biz.site_url}", marketing=True,
                                       unsubscribe_url=f"{unsub}?e={lead.email}")
                     lead.stage = "contacted"
                     sent += 1
@@ -132,6 +134,39 @@ def finance(s, agent: Agent, task) -> dict:
         require_permission(s, "finance", "stripe_read", agent.id)
         for biz in _businesses(s, agent):
             synced += stripe_client.sync_business(s, biz)
+    delivered = deliver_by_email(s, agent)
     require_permission(s, "finance", "profit_share", agent.id)
     shared = apply_profit_share(s, agent)
-    return {"new_sales": synced, "profit_shared": shared, "pnl": agent_pnl(s, agent.id)}
+    return {"new_sales": synced, "emailed_products": delivered, "profit_shared": shared,
+            "pnl": agent_pnl(s, agent.id)}
+
+
+def deliver_by_email(s, agent: Agent) -> int:
+    """Email the purchased product to buyers (used when there is no public download page)."""
+    sent = 0
+    for biz in s.scalars(select(Business).where(Business.agent_id == agent.id)).all():
+        pending = s.scalars(select(Delivery).where(Delivery.business_id == biz.id, Delivery.status == "pending")).all()
+        if not pending:
+            continue
+        if not email_client.configured():
+            notify(s, f"{len(pending)} paid order(s) for {biz.name} await delivery: SMTP is not configured.", "error")
+            continue
+        require_permission(s, "finance", "send_email_delivery", agent.id)
+        with open(biz.launch_steps["product_path"], "rb") as f:
+            product = f.read()
+        page = sites.render_delivery(biz, product.decode()).encode()
+        for d in pending:
+            d.attempts += 1
+            try:
+                email_client.send(d.email, f"Your copy of {biz.name}",
+                                  f"Thank you for your purchase!\n\nYour copy of {biz.name} is attached. "
+                                  "Open the attached file in any web browser.\n\nQuestions? Just reply to this email.",
+                                  attachments=[(f"{biz.slug}.html", page, "text", "html")])
+                d.status, d.sent_at, d.last_error = "sent", now(), None
+                sent += 1
+            except Exception as e:  # noqa: BLE001 — retried next sync; escalated after 5 tries
+                d.last_error = str(e)[:500]
+                if d.attempts >= 5:
+                    d.status = "failed"
+                    notify(s, f"Could not deliver order {d.checkout_session_id} to {d.email}: {d.last_error}", "error")
+    return sent

@@ -7,7 +7,9 @@ import os
 from collections import defaultdict
 from datetime import timedelta
 
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request
+from html import escape as html_escape
+
+from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -26,6 +28,7 @@ from app.models import (
 from app.safety import ApprovalRequired, SafetyError
 
 log = logging.getLogger("money_engine.api")
+PIXEL = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
 
@@ -448,7 +451,17 @@ def _routes(app: FastAPI) -> None:
         with session_scope() as s:
             b = _biz(s, slug)
             s.add(Inquiry(business_id=b.id, email=email[:200], message=message[:5000]))
-        return HTMLResponse("<p>Thanks — we'll reply by email shortly.</p><a href='./../../../s/%s/'>Back</a>" % slug)
+            back = b.site_url or f"/s/{slug}/"
+        return HTMLResponse(f"<p>Thanks — we'll reply by email shortly.</p><a href='{html_escape(back)}'>Back</a>")
+
+    @app.get("/api/public/{slug}/pv")
+    def page_view(slug: str):
+        """1x1 view counter for sites hosted elsewhere (e.g. Cloudflare Pages)."""
+        with session_scope() as s:
+            b = s.scalar(select(Business).where(Business.slug == slug))
+            if b:
+                b.page_views += 1
+        return Response(PIXEL, media_type="image/gif", headers={"Cache-Control": "no-store"})
 
     @app.post("/api/public/{slug}/subscribe", response_class=HTMLResponse)
     def subscribe(slug: str, email: str = Form(...), consent: str = Form("")):
@@ -458,7 +471,8 @@ def _routes(app: FastAPI) -> None:
             b = _biz(s, slug)
             if not s.scalar(select(Lead).where(Lead.business_id == b.id, Lead.email == email.lower())):
                 s.add(Lead(business_id=b.id, email=email.lower()[:200], source="inbound_form", consent=True))
-        return HTMLResponse("<p>Subscribed. You can unsubscribe at any time.</p>")
+            back = b.site_url or f"/s/{slug}/"
+        return HTMLResponse(f"<p>Subscribed. You can unsubscribe at any time.</p><a href='{html_escape(back)}'>Back</a>")
 
     @app.get("/api/public/{slug}/unsubscribe", response_class=PlainTextResponse)
     def unsubscribe(slug: str, e: str):

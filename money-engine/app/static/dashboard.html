@@ -229,7 +229,7 @@ function render(ov, ts, agents, biz, opps, appr, tasks, txs, notes, pol, aud) {
     {h: "Status", f: b => st(b.status)}, {h: "Launch progress", f: b => `<div class="steps">${stepNames.map(s => `<span class="${b.launch_steps[s] ? "ok" : ""}">${s}</span>`).join("")}</div>`},
     {h: "Price", num: 1, f: b => usd(b.price_usd)}, {h: "Views", num: 1, f: b => b.page_views}, {h: "Checkout clicks", num: 1, f: b => b.checkout_clicks},
     {h: "Articles", num: 1, f: b => b.articles}, {h: "Revenue", num: 1, f: b => usd(b.revenue)},
-    {h: "Links", f: b => (b.site_url ? `<a href="/s/${b.slug}/" target="_blank">site</a>` : "") + (b.payment_link_url ? ` · <a href="${esc(b.payment_link_url)}" target="_blank">checkout</a>` : "") +
+    {h: "Links", f: b => (b.site_url ? `<a href="${esc(b.site_url)}" target="_blank" rel="noopener">site</a>` : "") + (b.payment_link_url ? ` · <a href="${esc(b.payment_link_url)}" target="_blank">checkout</a>` : "") +
        (state.ov.mode !== "production" ? ` · <button onclick="simSale(${b.id})" title="Development only">simulate sale</button>` : "")},
   ], biz, "No businesses launched yet.");
 

@@ -52,7 +52,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     "marketing": {"llm", "publish_site", "publish_content"},
     "sales": {"llm", "send_email_optin", "send_email_cold"},
     "support": {"llm", "send_email_reply"},
-    "finance": {"stripe_read", "record_transaction", "profit_share"},
+    "finance": {"stripe_read", "record_transaction", "profit_share", "send_email_delivery"},
     "factory": {"spawn_agent"},
 }
 

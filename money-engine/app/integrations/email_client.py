@@ -21,7 +21,9 @@ def configured() -> bool:
     return bool(st.smtp_host and st.smtp_from)
 
 
-def send(to: str, subject: str, body: str, *, marketing: bool = False, unsubscribe_url: str | None = None) -> None:
+def send(to: str, subject: str, body: str, *, marketing: bool = False, unsubscribe_url: str | None = None,
+         attachments: list[tuple[str, bytes, str, str]] | None = None) -> None:
+    """attachments: (filename, data, maintype, subtype) tuples."""
     st = config.settings
     if not configured():
         raise EmailNotConfigured("SMTP_HOST and SMTP_FROM must be set to send email")
@@ -34,6 +36,8 @@ def send(to: str, subject: str, body: str, *, marketing: bool = False, unsubscri
     if unsubscribe_url:
         msg["List-Unsubscribe"] = f"<{unsubscribe_url}>"
     msg.set_content(body)
+    for name, data, maintype, subtype in attachments or []:
+        msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=name)
     with smtplib.SMTP(st.smtp_host, st.smtp_port, timeout=30) as smtp:
         smtp.starttls()
         if st.smtp_user:

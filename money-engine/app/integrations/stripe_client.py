@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app import config
 from app.finance import record
-from app.models import Business, Lead
+from app.models import Business, Delivery, Lead
 
 API = "https://api.stripe.com/v1"
 
@@ -37,7 +37,24 @@ def _req(method: str, path: str, data: dict | list | None = None, params=None) -
     return r.json()
 
 
-def create_payment_link(business: Business, success_url: str) -> dict:
+def delivery_mode() -> str | None:
+    """How a buyer receives the product after paying:
+    "page"  – Stripe redirects to this server's /s/<slug>/thanks page (needs a public PUBLIC_BASE_URL,
+              or local hosting where the server is the site);
+    "email" – Stripe shows a confirmation and the worker emails the product (needs SMTP);
+    None    – no way to deliver, so the business must not take payments."""
+    st = config.settings
+    if st.api_is_public or (st.site_host == "local" and not st.is_production):
+        return "page"
+    if st.smtp_host and st.smtp_from:
+        return "email"
+    return None
+
+
+def create_payment_link(business: Business) -> dict:
+    mode = delivery_mode()
+    if mode is None:
+        raise RuntimeError("no product delivery path: make PUBLIC_BASE_URL public (https) or configure SMTP")
     product = _req("POST", "/products", {
         "name": business.name[:250],
         "description": (business.plan.get("tagline") or business.niche)[:500],
@@ -48,14 +65,23 @@ def create_payment_link(business: Business, success_url: str) -> dict:
         "unit_amount": str(int(round(business.price_usd * 100))),
         "currency": "usd",
     })
-    link = _req("POST", "/payment_links", {
+    data = {
         "line_items[0][price]": price["id"],
         "line_items[0][quantity]": "1",
-        "after_completion[type]": "redirect",
-        "after_completion[redirect][url]": success_url + "?session_id={CHECKOUT_SESSION_ID}",
         "metadata[business_id]": str(business.id),
-    })
-    return {"product_id": product["id"], "price_id": price["id"], "link_id": link["id"], "url": link["url"]}
+    }
+    if mode == "page":
+        thanks = f"{config.settings.public_base_url.rstrip('/')}/s/{business.slug}/thanks"
+        data |= {"after_completion[type]": "redirect",
+                 "after_completion[redirect][url]": thanks + "?session_id={CHECKOUT_SESSION_ID}"}
+    else:
+        data |= {"after_completion[type]": "hosted_confirmation",
+                 "after_completion[hosted_confirmation][custom_message]":
+                     f"Thank you! Your copy of {business.name[:80]} is being emailed to you now. "
+                     "If it hasn't arrived in 30 minutes, check spam or reply to the receipt email."}
+    link = _req("POST", "/payment_links", data)
+    return {"product_id": product["id"], "price_id": price["id"], "link_id": link["id"], "url": link["url"],
+            "delivery": mode}
 
 
 def retrieve_session(session_id: str) -> dict:
@@ -92,6 +118,9 @@ def record_session(s, business: Business, sess: dict) -> bool:
         record(s, agent_id=business.agent_id, business_id=business.id, kind="expense", category="payment_fees",
                amount=fee, source="stripe", external_id=f"fee-{sess['id']}", description="Stripe processing fee")
     email = (sess.get("customer_details") or {}).get("email")
+    if email and business.launch_steps.get("delivery") == "email" and \
+            not s.scalar(select(Delivery).where(Delivery.checkout_session_id == sess["id"])):
+        s.add(Delivery(business_id=business.id, checkout_session_id=sess["id"], email=email))
     if email and not s.scalar(select(Lead).where(Lead.business_id == business.id, Lead.email == email)):
         s.add(Lead(business_id=business.id, email=email, source="checkout", consent=False, stage="won"))
     return True
