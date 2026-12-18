@@ -1,0 +1,31 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control · Digital Business Network</title>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--line:#262a33;--text:#e6e8ec;--mute:#8b93a3;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--acc:#58a6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+a{color:var(--acc);text-decoration:none}nav{display:flex;gap:4px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+nav a{padding:6px 12px;border-radius:6px;color:var(--mute)}nav a.on,nav a:hover{background:#222733;color:var(--text)}
+nav .sp{flex:1}main{padding:20px;max-width:1400px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.kpi .l{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.04em}.kpi .v{font-size:22px;font-weight:600;margin-top:4px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:18px;overflow-x:auto}
+.panel h2{margin:0 0 12px;font-size:15px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:900px){.cols{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500;font-size:12px}.mute{color:var(--mute)}.pos{color:var(--ok)}.neg{color:var(--bad)}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#222733;border:1px solid var(--line)}
+.tag.live,.tag.active,.tag.ok,.tag.verified,.tag.published,.tag.done{color:var(--ok)}.tag.paused,.tag.pending,.tag.awaiting_listing,.tag.warn,.tag.unverified{color:var(--warn)}
+.tag.failed,.tag.terminated,.tag.error,.tag.rejected{color:var(--bad)}
+button,.btn{background:#222733;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer;font-size:13px}
+button.primary{background:#1f6feb;border-color:#1f6feb}button.danger{background:#5a1d1d;border-color:#8e2b2b}
+input,select,textarea{background:#0d0f13;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit}
+form.inline{display:inline}pre{white-space:pre-wrap;background:#0d0f13;padding:10px;border-radius:6px;max-height:300px;overflow:auto;font-size:12px}
+.alert{border:1px solid var(--warn);background:#2a2210;border-radius:8px;padding:10px 14px;margin-bottom:14px}
+.alert.bad{border-color:var(--bad);background:#2a1212}
+</style></head><body>
+<nav><strong style="margin-right:14px">◆ Business Network</strong>
+{% for k,l in [("overview","/"),("agents","/agents"),("research","/research"),("approvals","/approvals"),("settings","/settings"),("events","/events")] %}
+<a class="{{ 'on' if page==k }}" href="{{ l }}">{{ k|title }}</a>{% endfor %}
+<span class="sp"></span>
+<form class="inline" method="post" action="/actions/tick"><button>Run tick now</button></form>&nbsp;
+</nav><main>{% block body %}{% endblock %}</main></body></html>

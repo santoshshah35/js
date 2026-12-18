@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<div class="panel"><h2>Policy (owner only — agents cannot change these)</h2>
+<form method="post" action="/actions/policy"><table>
+{% for k,d in defaults.items() %}<tr><td><code>{{ k }}</code></td><td>
+{% if d is sameas true or d is sameas false %}<input type="checkbox" name="{{ k }}" {% if policy[k] %}checked{% endif %}>{% else %}<input name="{{ k }}" value="{{ policy[k] }}" size="10">{% endif %}</td></tr>{% endfor %}
+</table><p class="mute">reinvest_pct + reserve_pct + owner_pct must equal 100.</p><button class="primary">Save policy</button></form></div>
+<div class="panel"><h2>Hard caps (environment; clamp all policy values)</h2><pre>{{ hard|tojson_pretty }}</pre></div>
+<div class="panel"><h2>Missing credentials</h2><ul>{% for m in missing %}<li><code>{{ m.name }}</code> — {{ m.blocks }}</li>{% else %}<li>None</li>{% endfor %}</ul></div>
+<div class="panel"><h2>Payment provider availability for {{ country }}</h2><table><tr><th>Provider</th><th>Integrated</th><th>Status</th><th>Notes</th></tr>
+{% for e in eligibility %}<tr><td>{{ e.provider }}</td><td>{{ 'yes' if e.integrated else 'no' }}</td><td><span class="tag warn">{{ e.status }}</span></td><td>{{ e.notes }}{% for s in e.sources %}<br><a href="{{ s }}" target="_blank">{{ s }}</a>{% endfor %}<br><span class="mute">researched {{ e.researched_on }}</span></td></tr>{% endfor %}</table></div>
+{% endblock %}

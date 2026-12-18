@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% macro node(a) %}<li><strong>{{ a.name }}</strong> <span class="tag {{ a.status }}">{{ a.status }}</span> <span class="mute">{{ a.role }} · gen {{ a.generation }} · budget {{ a.budget_limit_usd|money }} · spent {{ spent[a.id]|money }}{% if a.business_id %} · <a href="/businesses/{{ a.business_id }}">business</a>{% endif %}</span>
+{% if tree.get(a.id) %}<ul>{% for c in tree[a.id] %}{{ node(c) }}{% endfor %}</ul>{% endif %}</li>{% endmacro %}
+{% block body %}<div class="panel"><h2>Agent hierarchy</h2><ul>{% for a in tree.get(None, []) %}{{ node(a) }}{% endfor %}</ul></div>
+<div class="panel"><h2>Agent memory (latest)</h2><table><tr><th>Agent</th><th>Kind</th><th>Topic</th><th>Content</th><th>Outcome</th></tr>
+{% for m in memories %}<tr><td class="mute">{{ m.agent_id }}{% if m.inherited_from %}<br>↳ from {{ m.inherited_from }}{% endif %}</td><td>{{ m.kind }}</td><td>{{ m.topic }}</td><td>{{ m.content[:300] }}</td><td>{{ m.outcome or '' }}</td></tr>{% endfor %}</table></div>{% endblock %}

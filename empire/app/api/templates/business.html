@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% block body %}
+<h1 style="margin-top:0">{{ b.name }} <span class="tag {{ b.stage }}">{{ b.stage }}</span></h1>
+<p class="mute">{{ b.id }} · funded by {{ b.funded_from }} · created {{ b.created_at|dt }}{% if b.launched_at %} · live since {{ b.launched_at|dt }}{% endif %}
+{% if b.slug and b.site %} · <a href="/s/{{ b.slug }}/" target="_blank">open site ↗</a>{% endif %}</p>
+{% if b.paused_reason %}<div class="alert">{{ b.paused_reason }}</div>{% endif %}
+<div class="grid">
+<div class="kpi"><div class="l">Revenue</div><div class="v">{{ alloc.gross_revenue_usd|money }}</div></div>
+<div class="kpi"><div class="l">Fees{% if alloc.fees_estimated %} (est.){% endif %}</div><div class="v">{{ alloc.platform_fees_usd|money }}</div></div>
+<div class="kpi"><div class="l">Expenses</div><div class="v">{{ alloc.total_expenses_usd|money }}</div></div>
+<div class="kpi"><div class="l">Net profit</div><div class="v {{ 'pos' if alloc.net_profit_usd>0 else 'neg' if alloc.net_profit_usd<0 }}">{{ alloc.net_profit_usd|money }}</div></div>
+<div class="kpi"><div class="l">Reinvest avail.</div><div class="v">{{ alloc.reinvest_available_usd|money }}</div></div>
+<div class="kpi"><div class="l">Visitors / clicks / sales (30d)</div><div class="v">{{ funnel.visitors }} / {{ funnel.checkout_clicks }} / {{ funnel.sales }}</div></div>
+<div class="kpi"><div class="l">Leads</div><div class="v">{{ funnel.leads }}</div></div>
+<div class="kpi"><div class="l">Budget</div><div class="v">{{ b.budget_limit_usd|money }}</div>
+<form method="post" action="/actions/business/{{ b.id }}/budget"><input name="budget_usd" size="5" value="{{ b.budget_limit_usd }}"> <button>Set</button></form></div>
+</div>
+<div class="panel"><h2>Expansion check</h2>{% if expansion[0] %}<span class="tag ok">eligible</span>{% else %}<ul>{% for r in expansion[1] %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+{% if diagnosis %}<h2>Sales diagnosis</h2><ul>{% for d in diagnosis %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}</div>
+<div class="panel"><h2>Agents</h2><table><tr><th>Agent</th><th>Role</th><th>Status</th><th>Heartbeat</th><th>Last error</th><th></th></tr>
+{% for a in agents %}<tr><td>{{ a.name }}<div class="mute">{{ a.id }}</div></td><td>{{ a.role }}</td><td><span class="tag {{ a.status }}">{{ a.status }}</span></td><td>{{ a.last_heartbeat|dt }}</td><td class="mute">{{ (a.last_error or '')[:200] }}</td>
+<td>{% if a.role=='business' %}{% for act in ['pause','resume','terminate'] %}<form class="inline" method="post" action="/actions/agent/{{ a.id }}/{{ act }}" {% if act=='terminate' %}onsubmit="return confirm('Terminate permanently?')"{% endif %}><button {% if act=='terminate' %}class="danger"{% endif %}>{{ act }}</button></form> {% endfor %}{% endif %}</td></tr>{% endfor %}</table></div>
+{% if opp %}<div class="panel"><h2>Opportunity: {{ opp.title }} (score {{ opp.score }})</h2>
+<p><strong>Concept:</strong> {{ opp.concept }}<br><strong>Audience:</strong> {{ opp.audience }}<br><strong>Problem:</strong> {{ opp.problem }}<br>
+<strong>Evidence:</strong> {{ opp.evidence_summary }}<br><strong>Price:</strong> {{ opp.price_usd|money }} · {{ opp.revenue_model }}<br>
+<strong>Acquisition:</strong> {{ opp.acquisition }}<br><strong>Risks:</strong> {{ opp.risks }}<br><strong>Advantage:</strong> {{ opp.advantage }}</p>
+<pre>{{ opp.score_breakdown|tojson_pretty }}</pre></div>{% endif %}
+<div class="panel"><h2>Products</h2><table><tr><th>Name</th><th>Kind</th><th>Version</th><th>Status</th><th>QA</th><th></th></tr>
+{% for p in products %}<tr><td>{{ p.name }}</td><td>{{ p.kind }}</td><td>v{{ p.version }}</td><td><span class="tag {{ p.status }}">{{ p.status }}</span></td>
+<td>{% if p.qa_report %}<details><summary>{{ 'passed' if p.qa_report.passed else 'failed' }}</summary><pre>{{ p.qa_report|tojson_pretty }}</pre></details>{% endif %}</td>
+<td>{% if p.bundle_path %}<a href="/download/product/{{ p.id }}">download</a>{% endif %}</td></tr>{% endfor %}</table></div>
+<div class="cols">
+<div class="panel"><h2>Listings</h2><table>{% for l in listings %}<tr><td>{{ l.provider }}</td><td>{{ l.external_product_id }}</td><td><span class="tag {{ l.status }}">{{ l.status }}</span></td><td><a href="{{ l.checkout_url }}">checkout</a></td></tr>{% else %}<tr><td class="mute">none</td></tr>{% endfor %}</table>
+<h2 style="margin-top:14px">Sales</h2><table><tr><th>When</th><th>Amount</th><th>Fee</th><th>Source</th><th></th></tr>{% for s in sales %}<tr><td>{{ s.occurred_at|dt }}</td><td>{{ '$%.2f'|format(s.amount_cents/100) }} {{ s.currency }}</td><td>{{ '$%.2f'|format(s.fee_cents/100) }}</td><td>{{ s.provider }} / {{ s.verified_via }}</td><td>{% if s.is_test %}<span class="tag warn">test</span>{% endif %}{% if s.refunded %}<span class="tag failed">refunded</span>{% endif %}</td></tr>{% else %}<tr><td class="mute" colspan="5">No sales recorded.</td></tr>{% endfor %}</table></div>
+<div class="panel"><h2>Expenses</h2><table>{% for e in expenses %}<tr><td class="mute">{{ e.created_at|dt }}</td><td>{{ e.category }}</td><td>{{ '$%.4f'|format(e.amount_usd) }}</td><td>{{ e.description }}</td></tr>{% endfor %}</table>
+<form method="post" action="/actions/expense" style="margin-top:10px"><input type="hidden" name="business_id" value="{{ b.id }}">
+<select name="category">{% for c in ['marketing','domain','tools','hosting','other'] %}<option>{{ c }}</option>{% endfor %}</select>
+<input name="amount_usd" size="6" placeholder="USD"> <input name="description" placeholder="description"> <button>Add expense</button></form></div>
+</div>
+<div class="panel"><h2>Content</h2><table>{% for c in content %}<tr><td>{{ c.kind }}</td><td>{{ c.channel }}</td><td>{% if c.kind=='article' and b.slug %}<a href="/s/{{ b.slug }}/blog/{{ c.slug }}">{{ c.title }}</a>{% else %}{{ c.title }}{% endif %}</td><td><span class="tag {{ c.status }}">{{ c.status }}</span></td></tr>{% endfor %}</table></div>
+<div class="cols"><div class="panel"><h2>Tasks</h2><table>{% for t in tasks %}<tr><td>{{ t.kind }}</td><td><span class="tag {{ t.status }}">{{ t.status }}</span></td><td>{{ t.updated_at|dt }}</td><td class="mute">{{ (t.error or '')[:150] }}</td></tr>{% endfor %}</table></div>
+<div class="panel"><h2>Events</h2><table>{% for e in events %}<tr><td class="mute">{{ e.created_at|dt }}</td><td>{{ e.type }}</td><td>{{ e.message }}</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

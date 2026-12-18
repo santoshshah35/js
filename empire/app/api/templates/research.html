@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}<div class="panel"><h2>Market research reports</h2>
+<table><tr><th>Score</th><th>Opportunity</th><th>Status</th><th>Evidence (click to verify)</th></tr>
+{% for o in opps %}<tr><td><strong>{{ o.score }}</strong></td><td><strong>{{ o.title }}</strong> <span class="tag">{{ o.product_kind }}</span><br>
+<span class="mute">For:</span> {{ o.audience }}<br><span class="mute">Problem:</span> {{ o.problem }}<br>
+<span class="mute">Price:</span> {{ o.price_usd|money }} · <span class="mute">Dev cost:</span> {{ o.dev_cost_usd|money }} · <span class="mute">Launch:</span> {{ o.time_to_launch_days }}d<br>
+<span class="mute">Acquisition:</span> {{ o.acquisition }}<br><span class="mute">Risks:</span> {{ o.risks }}<br><span class="mute">Advantage:</span> {{ o.advantage }}<br><span class="mute">Next:</span> {{ o.next_action }}
+{% if o.competitors %}<br><span class="mute">Competitors:</span> {% for c in o.competitors %}<a href="{{ c.url }}" target="_blank">{{ c.name }}</a> ({{ c.price }}{% if c.weakness %}; gap: {{ c.weakness }}{% endif %}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+<details><summary class="mute">score breakdown</summary><pre>{{ o.score_breakdown|tojson_pretty }}</pre></details></td>
+<td><span class="tag {{ o.status }}">{{ o.status }}</span>{% if o.rejection_reason %}<div class="mute">{{ o.rejection_reason }}</div>{% endif %}</td>
+<td>{% for i in o.evidence_ids[:8] %}{% set e = evidence.get(i) %}{% if e %}<div><a href="{{ e.url }}" target="_blank">{{ e.source }}</a>: {{ e.title[:90] }} <span class="mute">({{ e.engagement }})</span></div>{% endif %}{% endfor %}</td></tr>
+{% else %}<tr><td colspan="4" class="mute">No research yet.</td></tr>{% endfor %}</table></div>{% endblock %}

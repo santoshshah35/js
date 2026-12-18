@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block body %}<div class="panel"><h2>Event log</h2><table>{% for e in events %}<tr><td class="mute">{{ e.created_at|dt }}</td><td><span class="tag {{ e.level }}">{{ e.type }}</span></td><td>{{ e.message }}</td><td class="mute">{{ e.business_id or '' }}</td></tr>{% endfor %}</table></div>{% endblock %}

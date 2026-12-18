@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% block body %}
+<div class="panel"><h2>Sensitive actions awaiting the owner</h2>
+{% for a in approvals %}<div class="panel" style="background:#12151b"><h2>{{ a.title }} <span class="tag {{ a.status }}">{{ a.status }}</span></h2>
+<p class="mute">{{ a.kind }} · {{ a.created_at|dt }} · <a href="/businesses/{{ a.business_id }}">business</a></p>
+{% if a.details.error %}<div class="alert bad">{{ a.details.error }}</div>{% endif %}
+{% if a.kind == 'create_listing' %}<p>{{ a.details.why_owner }}</p><ol>{% for s in a.details.steps %}<li>{{ s }}</li>{% endfor %}</ol>
+{% set p = products.get(a.business_id) %}{% if p %}<p><a class="btn" href="/download/product/{{ p.id }}">Download delivery file</a></p>{% endif %}
+<p><strong>Listing description:</strong></p><pre>{{ a.details.listing_description }}</pre>
+<details><summary>Payment provider eligibility (owner country)</summary><table>{% for e in a.details.provider_eligibility %}<tr><td>{{ e.provider }}{% if e.integrated %} <span class="tag ok">integrated</span>{% endif %}</td><td><span class="tag warn">{{ e.status }}</span></td><td>{{ e.notes }}{% for s in e.sources %}<br><a href="{{ s }}" target="_blank">{{ s }}</a>{% endfor %}</td></tr>{% endfor %}</table></details>
+{% if a.status == 'pending' %}<form method="post" action="/actions/approval/{{ a.id }}" style="margin-top:10px">
+<select name="provider"><option value="gumroad">Gumroad</option><option value="lemonsqueezy">Lemon Squeezy</option></select>
+<input name="product_id" placeholder="provider product ID" required> <input name="checkout_url" placeholder="https://… checkout URL" size="40" required>
+<button class="primary" name="decision" value="approve">Listing is live</button></form>
+<form method="post" action="/actions/approval/{{ a.id }}"><input name="reason" placeholder="reason"> <button class="danger" name="decision" value="reject">Reject (pause business)</button></form>{% endif %}
+{% else %}<pre>{{ a.details|tojson_pretty }}</pre>{% endif %}</div>{% else %}<p class="mute">Nothing pending.</p>{% endfor %}</div>
+<div class="panel"><h2>Social / community drafts (post from your own accounts after approval)</h2><table>
+{% for c in drafts %}<tr><td>{{ c.title }}</td><td><pre>{{ c.body }}</pre></td><td>
+<form class="inline" method="post" action="/actions/content/{{ c.id }}/approve"><button>Approve</button></form>
+<form class="inline" method="post" action="/actions/content/{{ c.id }}/reject"><button>Reject</button></form></td></tr>{% else %}<tr><td class="mute">No drafts.</td></tr>{% endfor %}</table></div>
+{% endblock %}

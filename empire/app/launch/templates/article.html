@@ -1,0 +1,6 @@
+{% extends "site_base.html" %}
+{% block title %}{{ article.title }}{% endblock %}
+{% block desc %}{{ article.title }}{% endblock %}
+{% block body %}<article>{{ body_html|safe }}
+<div class="card"><strong>{{ b.site.copy.headline_a }}</strong><p>{{ b.site.copy.subheadline }}</p>
+<a class="btn" href="{{ base }}/">Learn more</a></div></article>{% endblock %}

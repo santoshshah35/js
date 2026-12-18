@@ -1,0 +1,12 @@
+{% extends "site_base.html" %}
+{% block title %}{{ title }} — {{ b.brand.brand_name }}{% endblock %}
+{% block body %}<article><h1>{{ title }}</h1>
+{% if page == "privacy" %}
+<p>We collect: (1) anonymous page-view statistics (page, referrer, a salted hash of your IP and browser — no cookies are used for tracking); (2) your email address only if you subscribe and tick the consent box. Payments are processed by our checkout provider, which acts as merchant of record and handles your payment details under its own privacy policy; we receive your order record and email to deliver the product and provide support.</p>
+<p>We never sell your data. To delete your data or unsubscribe, reply to any email or use the contact address in your receipt.</p>
+{% elif page == "terms" %}
+<p>Purchases grant a non-transferable licence for personal and internal business use. Redistribution or resale is not permitted. The product is provided for information and productivity purposes; it is not professional legal, financial, tax or medical advice. Delivery is digital and immediate via the checkout provider's receipt.</p>
+{% else %}
+<p>If the product does not work as described, request a refund within 14 days of purchase through the checkout provider's receipt or by replying to it, and tell us what went wrong. Refunds are processed through the original payment method.</p>
+{% endif %}
+</article>{% endblock %}

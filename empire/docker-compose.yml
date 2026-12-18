@@ -1,0 +1,54 @@
+# 24/7 deployment: `docker compose up -d --build` on any VPS (2 GB RAM is enough).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: empire
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: empire
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U empire"]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment: &common
+      DATABASE_URL: postgresql+psycopg://empire:${POSTGRES_PASSWORD}@db:5432/empire
+      REDIS_URL: redis://redis:6379/0
+      DATA_DIR: /data
+    volumes: [workspaces:/data]
+    ports: ["8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      retries: 3
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment: *common
+    command: ["python", "-m", "app.worker"]
+    volumes: [workspaces:/data]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+
+volumes:
+  pgdata:
+  redisdata:
+  workspaces:

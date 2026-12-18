@@ -1,0 +1,47 @@
+{% extends "base.html" %}{% block body %}
+{% if s.policy.kill_switch %}<div class="alert bad"><strong>KILL SWITCH ACTIVE</strong> — all agents are halted.
+<form class="inline" method="post" action="/actions/kill_switch/off"><button>Release</button></form></div>{% endif %}
+{% if not s.health.worker_ok %}<div class="alert">Worker heartbeat is stale or missing (last: {{ s.health.worker_heartbeat or 'never' }}). Is the worker container running?</div>{% endif %}
+{% if s.missing %}<div class="alert"><strong>Missing credentials</strong><ul style="margin:6px 0">{% for m in s.missing %}<li><code>{{ m.name }}</code> — blocks: {{ m.blocks }}</li>{% endfor %}</ul></div>{% endif %}
+{% if s.counts.businesses == 0 %}<div class="panel"><h2>Initial configuration</h2>
+<p>No business agent exists yet. Review budgets and policy in <a href="/settings">Settings</a>, then start the first business agent with the owner seed budget of {{ s.policy.seed_budget_usd|money }}.</p>
+<form method="post" action="/actions/start_first_business"><button class="primary">Start first business agent</button></form></div>{% endif %}
+<div class="grid">
+<div class="kpi"><div class="l">Gross revenue</div><div class="v">{{ s.totals.gross_revenue_usd|money }}</div></div>
+<div class="kpi"><div class="l">Expenses</div><div class="v">{{ s.totals.total_expenses_usd|money }}</div></div>
+<div class="kpi"><div class="l">Net profit</div><div class="v {{ 'pos' if s.totals.net_profit_usd>0 else 'neg' if s.totals.net_profit_usd<0 }}">{{ s.totals.net_profit_usd|money }}</div></div>
+<div class="kpi"><div class="l">Reinvestment available</div><div class="v">{{ s.totals.reinvest_available_usd|money }}</div></div>
+<div class="kpi"><div class="l">Operating reserve</div><div class="v">{{ s.totals.reserve_usd|money }}</div></div>
+<div class="kpi"><div class="l">Owner earnings</div><div class="v">{{ s.totals.owner_distributable_usd|money }}</div></div>
+<div class="kpi"><div class="l">Real sales</div><div class="v">{{ s.totals.sales_count }}</div></div>
+<div class="kpi"><div class="l">API cost (24h)</div><div class="v">{{ s.api_24h|money }}</div></div>
+<div class="kpi"><div class="l">Businesses (live)</div><div class="v">{{ s.counts.businesses }} ({{ s.counts.live }})</div></div>
+<div class="kpi"><div class="l">Active agents</div><div class="v">{{ s.counts.agents_active }} / {{ s.counts.agents_total }}</div></div>
+<div class="kpi"><div class="l">Products (published)</div><div class="v">{{ s.counts.products }} ({{ s.counts.products_published }})</div></div>
+<div class="kpi"><div class="l">Success / failed biz</div><div class="v">{{ s.counts.successful_businesses }} / {{ s.counts.failed_businesses }}</div></div>
+<div class="kpi"><div class="l">Agent spawns</div><div class="v">{{ s.counts.spawns }}</div></div>
+<div class="kpi"><div class="l">Pending approvals</div><div class="v"><a href="/approvals">{{ s.counts.pending_approvals }}</a></div></div>
+<div class="kpi"><div class="l">Opportunities / evidence</div><div class="v">{{ s.counts.opportunities }} / {{ s.counts.evidence }}</div></div>
+<div class="kpi"><div class="l">System</div><div class="v"><span class="tag {{ 'ok' if s.health.worker_ok else 'warn' }}">{{ 'healthy' if s.health.worker_ok else 'worker?' }}</span></div></div>
+</div>
+<div class="panel"><h2>Revenue, last 30 days (real, non-refunded sales)</h2>
+{% set mx = (s.daily_revenue|map(attribute=1)|max) or 1 %}
+<svg viewBox="0 0 {{ s.daily_revenue|length * 22 }} 130" width="100%" height="140" preserveAspectRatio="none">
+{% for d,v in s.daily_revenue %}<rect x="{{ loop.index0*22+3 }}" y="{{ 110 - (v/mx*100) }}" width="16" height="{{ (v/mx*100) or 0.5 }}" fill="#58a6ff"><title>{{ d }}: ${{ '%.2f'|format(v) }}</title></rect>{% endfor %}
+<text x="2" y="126" fill="#8b93a3" font-size="10">{{ s.daily_revenue[0][0] }}</text><text x="{{ s.daily_revenue|length*22-60 }}" y="126" fill="#8b93a3" font-size="10">{{ s.daily_revenue[-1][0] }}</text>
+</svg></div>
+<div class="panel"><h2>Business ranking</h2><table><tr><th>Business</th><th>Stage</th><th>Funded by</th><th>Sales</th><th>Revenue</th><th>Expenses</th><th>Net profit</th><th>Budget</th></tr>
+{% for r in s.ranking %}<tr><td><a href="/businesses/{{ r.b.id }}">{{ r.b.name }}</a><div class="mute">{{ r.b.id }}</div></td>
+<td><span class="tag {{ r.b.stage }}">{{ r.b.stage }}</span>{% if r.b.paused_reason %}<div class="mute">{{ r.b.paused_reason }}</div>{% endif %}</td>
+<td>{{ r.b.funded_from }}</td><td>{{ r.sales_count }}</td><td>{{ r.gross_revenue_usd|money }}</td><td>{{ r.total_expenses_usd|money }}</td>
+<td class="{{ 'pos' if r.net_profit_usd>0 else 'neg' if r.net_profit_usd<0 }}">{{ r.net_profit_usd|money }}</td><td>{{ r.b.budget_limit_usd|money }}</td></tr>
+{% else %}<tr><td colspan="8" class="mute">No businesses yet.</td></tr>{% endfor %}</table></div>
+<div class="cols">
+<div class="panel"><h2>Current tasks</h2><table><tr><th>Task</th><th>Business</th><th>Status</th><th>Next run</th></tr>
+{% for t in s.tasks %}<tr><td>{{ t.kind }}</td><td><a href="/businesses/{{ t.business_id }}">{{ t.business_id }}</a></td><td><span class="tag {{ t.status }}">{{ t.status }}</span> {{ t.attempts }}/{{ t.max_attempts }}{% if t.error %}<div class="mute">{{ t.error[:160] }}</div>{% endif %}</td><td>{{ t.run_after|dt }}</td></tr>{% endfor %}</table>
+{% if s.failed_tasks %}<h2 style="margin-top:16px">Recent failures</h2><table>{% for t in s.failed_tasks %}<tr><td>{{ t.kind }}</td><td>{{ t.business_id }}</td><td class="mute">{{ (t.error or '')[-200:] }}</td></tr>{% endfor %}</table>{% endif %}</div>
+<div class="panel"><h2>Activity</h2><table>{% for e in s.events %}<tr><td class="mute">{{ e.created_at|dt }}</td><td><span class="tag {{ e.level }}">{{ e.type }}</span></td><td>{{ e.message }}</td></tr>{% endfor %}</table></div>
+</div>
+<div class="panel"><h2>Expenses by category</h2><table>{% for k,v in s.totals.expenses_by_category.items() %}<tr><td>{{ k }}</td><td>{{ v|money }}</td></tr>{% else %}<tr><td class="mute">none</td></tr>{% endfor %}</table></div>
+<div class="panel"><h2>Emergency</h2>{% if not s.policy.kill_switch %}<form method="post" action="/actions/kill_switch/on" onsubmit="return confirm('Halt all agents?')"><button class="danger">Activate kill switch</button></form>{% endif %}</div>
+{% endblock %}
