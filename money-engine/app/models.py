@@ -78,6 +78,7 @@ class Business(Base):
     stripe_price_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     payment_link_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     payment_link_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    product_html: Mapped[str | None] = mapped_column(Text, nullable=True)  # the product buyers receive
     page_views: Mapped[int] = mapped_column(Integer, default=0)
     checkout_clicks: Mapped[int] = mapped_column(Integer, default=0)
     simulated: Mapped[bool] = mapped_column(Boolean, default=False)

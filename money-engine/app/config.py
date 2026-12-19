@@ -17,6 +17,14 @@ def _env(name: str, default: str | None = None) -> str | None:
     return v if v not in (None, "") else default
 
 
+def _db_url(url: str) -> str:
+    """Hosting providers (Render, Heroku, ...) hand out postgres:// URLs; use the psycopg 3 driver."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
 def _float(name: str, default: float) -> float:
     return float(_env(name, str(default)))
 
@@ -24,9 +32,11 @@ def _float(name: str, default: float) -> float:
 @dataclass
 class Settings:
     mode: str = field(default_factory=lambda: _env("MODE", "development"))
-    database_url: str = field(default_factory=lambda: _env("DATABASE_URL", "sqlite:///./money_engine.db"))
+    database_url: str = field(default_factory=lambda: _db_url(_env("DATABASE_URL", "sqlite:///./money_engine.db")))
     admin_token: str | None = field(default_factory=lambda: _env("ADMIN_TOKEN"))
-    public_base_url: str = field(default_factory=lambda: _env("PUBLIC_BASE_URL", "http://localhost:8000"))
+    # Render sets RENDER_EXTERNAL_URL (https://<service>.onrender.com) automatically.
+    public_base_url: str = field(default_factory=lambda: _env("PUBLIC_BASE_URL") or _env("RENDER_EXTERNAL_URL")
+                                 or "http://localhost:8000")
     sites_dir: str = field(default_factory=lambda: _env("SITES_DIR", "./data/sites"))
     workspaces_dir: str = field(default_factory=lambda: _env("WORKSPACES_DIR", "./data/workspaces"))
 
@@ -53,7 +63,8 @@ class Settings:
     business_postal_address: str | None = field(default_factory=lambda: _env("BUSINESS_POSTAL_ADDRESS"))
 
     # Website hosting: "local" (served by this API at /s/<slug>/) or "cloudflare_pages"
-    site_host: str = field(default_factory=lambda: _env("SITE_HOST", "local"))
+    # "auto" picks cloudflare_pages when Cloudflare credentials are set, otherwise local.
+    site_host: str = field(default_factory=lambda: _env("SITE_HOST", "auto"))
     cloudflare_api_token: str | None = field(default_factory=lambda: _env("CLOUDFLARE_API_TOKEN"))
     cloudflare_account_id: str | None = field(default_factory=lambda: _env("CLOUDFLARE_ACCOUNT_ID"))
     wrangler_cmd: str = field(default_factory=lambda: _env("WRANGLER_CMD", "npx --yes wrangler@4"))
@@ -64,6 +75,12 @@ class Settings:
 
     # Worker
     tick_seconds: float = field(default_factory=lambda: _float("WORKER_TICK_SECONDS", 30))
+
+    embedded_worker: bool = field(default_factory=lambda: _env("EMBEDDED_WORKER", "false").lower() == "true")
+
+    def __post_init__(self):
+        if self.site_host == "auto":
+            self.site_host = "cloudflare_pages" if (self.cloudflare_api_token and self.cloudflare_account_id) else "local"
 
     @property
     def is_production(self) -> bool:

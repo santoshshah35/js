@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 import signal
-import time
+import threading
 import traceback
 from datetime import timedelta
 
@@ -32,7 +32,6 @@ HANDLERS = {
     "evaluate_network": ceo.evaluate,
 }
 STALE_AFTER = timedelta(minutes=30)
-_running = True
 
 
 def recover_stale(s) -> int:
@@ -116,23 +115,31 @@ def tick(max_tasks: int = 10) -> dict:
     return {"ran": ran}
 
 
-def _stop(*_):
-    global _running
-    _running = False
+def run_forever(stop: threading.Event) -> None:
+    log.info("worker started (mode=%s, llm=%s, sites=%s)", config.settings.mode, config.settings.llm_provider,
+             config.settings.site_host)
+    while not stop.is_set():
+        try:
+            log.info("tick %s", tick())
+        except Exception:  # noqa: BLE001 — keep the loop alive; the service restart policy is the backstop
+            log.error("tick crashed: %s", traceback.format_exc())
+        stop.wait(config.settings.tick_seconds)
+
+
+def start_in_background() -> threading.Event:
+    """Run the worker loop inside another process (e.g. the web service), so one server does both."""
+    stop = threading.Event()
+    threading.Thread(target=run_forever, args=(stop,), name="money-engine-worker", daemon=True).start()
+    return stop
 
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     init_engine()
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
-    log.info("worker started (mode=%s, llm=%s)", config.settings.mode, config.settings.llm_provider)
-    while _running:
-        try:
-            log.info("tick %s", tick())
-        except Exception:  # noqa: BLE001 — keep the loop alive; container restart policy is the backstop
-            log.error("tick crashed: %s", traceback.format_exc())
-        time.sleep(config.settings.tick_seconds)
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    run_forever(stop)
 
 
 if __name__ == "__main__":

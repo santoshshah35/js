@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import asynccontextmanager
 import os
 from collections import defaultdict
 from datetime import timedelta
@@ -37,9 +38,38 @@ def create_app() -> FastAPI:
     if st.is_production and not st.admin_token:
         raise RuntimeError("ADMIN_TOKEN must be set in production mode")
     init_engine()
-    app = FastAPI(title="AI Money Engine", version="0.1.0")
+    app = FastAPI(title="AI Money Engine", version="0.1.0", lifespan=_lifespan)
     _routes(app)
     return app
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    _rebuild_local_sites()
+    stop = None
+    if config.settings.embedded_worker:
+        from app.worker import start_in_background
+
+        stop = start_in_background()
+    yield
+    if stop:
+        stop.set()
+
+
+def _rebuild_local_sites() -> None:
+    """Locally hosted pages live on disk; hosts like Render start with an empty disk after each deploy,
+    so regenerate them from the database."""
+    if config.settings.site_host != "local":
+        return
+    from app.integrations import hosting
+
+    with session_scope() as s:
+        for b in s.scalars(select(Business).where(Business.site_url.is_not(None))):
+            try:
+                hosting.publish_site(s, b)
+            except Exception:  # noqa: BLE001 — one broken site must not stop the server
+                log.exception("could not rebuild site %s", b.slug)
 
 
 def require_admin(authorization: str | None = Header(default=None)):
@@ -196,6 +226,10 @@ def _routes(app: FastAPI) -> None:
 
     @app.post("/api/agents", dependencies=admin)
     def create_root(body: AgentIn):
+        st = config.settings
+        if st.is_production and not {"anthropic": st.anthropic_api_key, "openai": st.openai_api_key}.get(st.llm_provider):
+            raise HTTPException(400, f"Add the {st.llm_provider.upper()}_API_KEY environment variable first: "
+                                     "agents can't think without it.")
         with session_scope() as s:
             a = factory.create_agent(s, name=body.name, budget=body.budget, niche_hint=body.niche_hint,
                                      objective=body.objective, overrides={"daily_spend_limit": body.daily_spend_limit})
@@ -435,8 +469,7 @@ def _routes(app: FastAPI) -> None:
             if sess.get("payment_status") != "paid" or sess.get("payment_link") != b.payment_link_id:
                 raise HTTPException(402, "payment not completed")
             stripe_client.record_session(s, b, sess)
-            with open(b.launch_steps["product_path"]) as f:
-                return HTMLResponse(sites.render_delivery(b, f.read()))
+            return HTMLResponse(sites.render_delivery(b, sites.product_html(b)))
 
     @app.get("/s/{slug}/sitemap.xml")
     def sitemap(slug: str):

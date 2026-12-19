@@ -123,6 +123,25 @@ Cloudflare hosts only the websites.
 The default model is `claude-opus-5-5` at `LLM_EFFORT=low`. Set `LLM_MODEL` and the two price variables to
 change model and cost tracking. On supported models, server-side refusal fallbacks are on (`LLM_FALLBACKS=off` disables them).
 
+## Go live on Render (24/7)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/santoshshah35/js)
+
+`render.yaml` (repository root) creates one always-on web service and a PostgreSQL database. The web service runs the
+dashboard, the sites and the worker together (`EMBEDDED_WORKER=true`). Render lists every resource and its monthly
+price, and you approve before anything is created. The web service uses the `starter` plan because the free plan
+sleeps when idle, which would stop the agents.
+
+1. Sign up at render.com with your GitHub account.
+2. Click the button above, or in Render choose **New → Blueprint** and pick this repository.
+3. Paste your keys when Render asks: `ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`, and the two Cloudflare values.
+   You can leave some blank and add them later under the service's **Environment** tab.
+4. Click **Apply**. The first build takes a few minutes.
+5. Open `https://money-engine.onrender.com` (Render shows the exact address). Copy `ADMIN_TOKEN` from the
+   **Environment** tab, paste it into the dashboard's token box, then create your first agent with a small budget.
+6. In Stripe, add a webhook to `https://<your-address>/webhooks/stripe` (events `checkout.session.completed` and
+   `charge.refunded`). Put its signing secret in `STRIPE_WEBHOOK_SECRET`.
+
 ## Run it
 
 **Development (no keys needed; everything simulated is labeled):**

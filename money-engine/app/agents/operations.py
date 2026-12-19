@@ -152,9 +152,7 @@ def deliver_by_email(s, agent: Agent) -> int:
             notify(s, f"{len(pending)} paid order(s) for {biz.name} await delivery: SMTP is not configured.", "error")
             continue
         require_permission(s, "finance", "send_email_delivery", agent.id)
-        with open(biz.launch_steps["product_path"], "rb") as f:
-            product = f.read()
-        page = sites.render_delivery(biz, product.decode()).encode()
+        page = sites.render_delivery(biz, sites.product_html(biz)).encode()
         for d in pending:
             d.attempts += 1
             try:

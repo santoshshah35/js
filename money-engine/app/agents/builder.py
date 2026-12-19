@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from html import escape
 import secrets
 
 from sqlalchemy import select
@@ -64,11 +65,11 @@ def run(s, agent: Agent, task) -> dict:
         product = complete_json(s, agent, "builder", "product", PRODUCT_SYSTEM,
                                 f"Product: {biz.name} — {biz.plan['tagline']}\nCustomer: {biz.plan['target_customer']}\n"
                                 f"Outline to deliver in full: {biz.plan['product_outline']}", PRODUCT_SCHEMA)
-        path = os.path.join(workspace(agent), "products", f"{biz.slug}.html")
+        biz.product_html = f"<h1>{escape(product['title'])}</h1>" + sites.render_sections(product["sections"])
+        path = os.path.join(workspace(agent), "products", f"{biz.slug}.html")  # copy in the agent's workspace
         with open(path, "w") as f:
-            f.write(f"<h1>{product['title']}</h1>" + sites.render_sections(product["sections"]))
+            f.write(biz.product_html)
         steps["product"] = True
-        steps["product_path"] = path
 
     biz.launch_steps = steps
     if not steps.get("payment"):

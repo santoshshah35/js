@@ -1,0 +1,46 @@
+# Render Blueprint for the AI Money Engine (https://render.com/docs/infrastructure-as-code).
+# One always-on web service runs the dashboard, the business sites/API and the 24/7 worker
+# (EMBEDDED_WORKER=true), backed by a managed PostgreSQL database.
+# Render shows every resource and its price for you to approve before anything is created.
+services:
+  - type: web
+    name: money-engine
+    runtime: docker
+    dockerfilePath: ./money-engine/Dockerfile
+    dockerContext: ./money-engine
+    plan: starter            # always on; the free plan sleeps when idle, which stops the agents
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: money-engine-db
+          property: connectionString
+      - key: MODE
+        value: production
+      - key: EMBEDDED_WORKER
+        value: "true"
+      - key: ADMIN_TOKEN       # your dashboard password; read it in the service's Environment tab
+        generateValue: true
+      - key: LLM_PROVIDER
+        value: anthropic
+      - key: LLM_MODEL
+        value: claude-opus-5-5
+      - key: SITE_HOST
+        value: auto            # Cloudflare Pages when both Cloudflare values are set, else this server
+      # Secrets: Render asks you for these when you create the Blueprint. Leave blank any you don't have yet.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+
+databases:
+  - name: money-engine-db
+    databaseName: money_engine
+    user: engine

@@ -154,6 +154,17 @@ def write_site(business, base_url: str, articles: list) -> str:
     return d
 
 
+def product_html(business) -> str:
+    """The purchased product (stored in the database; older records kept it in a file)."""
+    if business.product_html:
+        return business.product_html
+    path = (business.launch_steps or {}).get("product_path")
+    if path and os.path.isfile(path):
+        with open(path) as f:
+            return f.read()
+    raise FileNotFoundError(f"product for business {business.id} is missing")
+
+
 def render_delivery(business, product_html: str) -> str:
     body = (f"<header class='hero'><div class='wrap'><h1>Thank you!</h1><p>Your copy of {escape(business.name)} "
             f"is below. Bookmark this page.</p></div></header><div class='wrap'><article>{product_html}</article></div>")
