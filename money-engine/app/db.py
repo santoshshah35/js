@@ -21,8 +21,19 @@ def init_engine(url: str | None = None):
     url = url or config.settings.database_url
     kwargs = {"pool_pre_ping": True}
     if url.startswith("sqlite"):
-        kwargs["connect_args"] = {"check_same_thread": False}
+        # The web server and the worker thread share one file: wait for locks instead of failing,
+        # and use WAL so readers don't block the writer.
+        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
     _engine = create_engine(url, **kwargs)
+    if url.startswith("sqlite"):
+        from sqlalchemy import event
+
+        @event.listens_for(_engine, "connect")
+        def _sqlite_pragmas(dbapi_conn, _record):
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA busy_timeout=30000")
+            cur.close()
     SessionLocal.configure(bind=_engine)
     from app import models  # noqa: F401  (register tables)
 

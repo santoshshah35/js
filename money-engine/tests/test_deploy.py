@@ -61,3 +61,23 @@ def test_production_needs_llm_key_before_creating_agents(monkeypatch, production
     c = TestClient(create_app())
     r = c.post("/api/agents", json={"name": "root", "budget": 10}, headers={"Authorization": "Bearer t"})
     assert r.status_code == 400 and "ANTHROPIC_API_KEY" in r.json()["detail"]
+
+
+def test_rejected_api_key_is_reported_plainly(monkeypatch):
+    from sqlalchemy import select
+
+    from app import worker
+    from app.agents import factory
+    from app.db import session_scope
+    from app.models import Notification, Task
+
+    def boom(*_):
+        raise RuntimeError("AuthenticationError: 401 invalid x-api-key")
+    monkeypatch.setitem(worker.HANDLERS, "find_opportunities", boom)
+    with session_scope() as s:
+        a = factory.create_agent(s, name="r", budget=10)
+        s.add(Task(agent_id=a.id, role="research", kind="find_opportunities"))
+    worker.tick()
+    with session_scope() as s:
+        msgs = [n.message for n in s.scalars(select(Notification))]
+        assert any("API key was rejected" in m for m in msgs)

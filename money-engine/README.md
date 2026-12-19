@@ -134,6 +134,27 @@ You can switch autonomy off on the dashboard (Policy → Full autonomy).
 The default model is `claude-opus-5-5` at `LLM_EFFORT=low`. Set `LLM_MODEL` and the two price variables to
 change model and cost tracking. On supported models, server-side refusal fallbacks are on (`LLM_FALLBACKS=off` disables them).
 
+## Run it on your Mac (free, 24/7 while the Mac is on)
+
+Open **Terminal** (Spotlight → "Terminal") and paste:
+```bash
+curl -fsSL https://raw.githubusercontent.com/santoshshah35/js/main/money-engine/mac/install.sh | bash
+```
+The installer:
+- puts everything in `~/MoneyEngine`, including its own Python and Node.js, so you don't need to install anything first;
+- asks for your keys with the input hidden;
+- starts the engine and opens the dashboard at http://localhost:8000. It prints the dashboard password.
+
+After that, a login item starts the engine whenever you log in, restarts it if it stops, and keeps the Mac awake
+while it runs. Keep the Mac plugged in. A MacBook with its lid closed sleeps unless an external display is attached.
+Run the same command again to update; your settings and data are kept. Add `--reconfigure` (as `| bash -s -- --reconfigure`)
+to enter your keys again. Stop or start the engine with `~/MoneyEngine/stop.sh` and `~/MoneyEngine/start.sh`.
+
+Your Mac isn't reachable from the internet, so set these up for customers:
+- **Cloudflare keys:** the business websites go on Cloudflare Pages.
+- **Gmail + app password:** buyers receive their product by email. Without email, payments stay off.
+- You don't need a Stripe webhook: the engine checks Stripe for new payments every 15 minutes.
+
 ## Go live on Render (24/7)
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/santoshshah35/js)

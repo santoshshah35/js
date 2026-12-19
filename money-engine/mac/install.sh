@@ -1,0 +1,236 @@
+#!/bin/bash
+# AI Money Engine — one-command installer for macOS (also works on Linux).
+#
+#   curl -fsSL https://raw.githubusercontent.com/santoshshah35/js/main/money-engine/mac/install.sh | bash
+#
+# Installs into ~/MoneyEngine:
+#   code/   the engine (replaced on every update)
+#   .env    your keys and settings (kept; asked for on the first install only)
+#   data/   database, websites, products (kept)
+#   tools/  Python environment, Node.js and Wrangler (for Cloudflare Pages)
+#   logs/   engine.log
+# On macOS it also installs a login item that starts the engine whenever you log in,
+# restarts it if it stops, and keeps the Mac from sleeping while it runs.
+# Re-run the same command to update. Add --reconfigure to enter your keys again.
+set -euo pipefail
+
+REPO_ZIP="${ME_REPO_ZIP:-https://codeload.github.com/santoshshah35/js/zip/refs/heads/main}"
+HOME_DIR="${MONEY_ENGINE_HOME:-$HOME/MoneyEngine}"
+TTY="${ME_TTY:-/dev/tty}"          # questions are read from the keyboard even when piped from curl
+LABEL="com.moneyengine.engine"
+PORT=8000
+RECONFIGURE=0
+[[ "${1:-}" == "--reconfigure" ]] && RECONFIGURE=1
+
+say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
+info() { printf '  %s\n' "$*"; }
+die()  { printf '\n\033[31mError: %s\033[0m\n' "$*" >&2; exit 1; }
+exec 3<"$TTY"                      # open the keyboard once; every question reads from it
+ask()  { # ask "Question" [default] -> REPLY
+  local q="$1" def="${2:-}"
+  if [[ -n "$def" ]]; then printf '  %s [%s]: ' "$q" "$def" >&2; else printf '  %s: ' "$q" >&2; fi
+  IFS= read -r -u 3 REPLY || REPLY=""
+  [[ -z "$REPLY" ]] && REPLY="$def"
+  return 0
+}
+ask_number() { # re-asks until the answer is a positive number
+  while true; do
+    ask "$1" "$2"
+    [[ "$REPLY" =~ ^[0-9]+([.][0-9]+)?$ ]] && return 0
+    printf '  Please type a number, like %s.\n' "$2" >&2
+  done
+}
+ask_secret() { # hidden input
+  printf '  %s: ' "$1" >&2
+  if [[ -t 3 ]]; then stty -echo <&3; fi
+  IFS= read -r -u 3 REPLY || REPLY=""
+  if [[ -t 3 ]]; then stty echo <&3; fi
+  printf '\n' >&2
+  return 0
+}
+sha256() { if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1; }
+q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }   # single-quote a value for .env
+
+OS="$(uname -s)"; ARCH="$(uname -m)"
+case "$OS-$ARCH" in
+  Darwin-arm64) NODE_PLAT="darwin-arm64" ;;
+  Darwin-x86_64) NODE_PLAT="darwin-x64" ;;
+  Linux-x86_64) NODE_PLAT="linux-x64" ;;
+  Linux-aarch64) NODE_PLAT="linux-arm64" ;;
+  *) die "unsupported system $OS $ARCH" ;;
+esac
+
+say "AI Money Engine installer"
+info "Install folder: $HOME_DIR"
+mkdir -p "$HOME_DIR"/{data,logs,tools}
+cd "$HOME_DIR"
+
+# ---------------------------------------------------------------- 1. code
+say "1/5  Downloading the engine from GitHub"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+curl -fsSL "$REPO_ZIP" -o "$TMP/repo.zip"
+(cd "$TMP" && unzip -q repo.zip)
+SRC="$(find "$TMP" -maxdepth 2 -type d -name money-engine | head -1)"
+[[ -d "$SRC/app" ]] || die "download did not contain money-engine/app"
+rm -rf code.new && cp -R "$SRC" code.new && rm -rf code && mv code.new code
+info "done"
+
+# ---------------------------------------------------------------- 2. python
+say "2/5  Setting up Python (this can take a few minutes the first time)"
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+if ! command -v uv >/dev/null; then
+  info "installing uv (Python manager)"
+  curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null
+  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+fi
+command -v uv >/dev/null || die "could not install uv"
+[[ -x tools/venv/bin/python ]] || uv venv --quiet --python 3.13 tools/venv
+uv pip install --quiet --python tools/venv/bin/python -r code/requirements.txt
+info "done"
+
+# ---------------------------------------------------------------- 3. node + wrangler
+say "3/5  Installing Node.js and Wrangler (to publish websites on Cloudflare)"
+if [[ ! -x tools/node/bin/node ]]; then
+  SUMS="$(curl -fsSL https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt)"
+  FILE="$(printf '%s\n' "$SUMS" | awk '{print $2}' | grep -E "^node-v[0-9.]+-${NODE_PLAT}\.tar\.gz$" | head -1)"
+  [[ -n "$FILE" ]] || die "could not find a Node.js download for $NODE_PLAT"
+  curl -fsSL "https://nodejs.org/dist/latest-v22.x/$FILE" -o "$TMP/$FILE"
+  WANT="$(printf '%s\n' "$SUMS" | awk -v f="$FILE" '$2==f{print $1}')"
+  [[ "$(sha256 "$TMP/$FILE")" == "$WANT" ]] || die "Node.js download failed its checksum"
+  rm -rf tools/node && mkdir -p tools/node
+  tar -xzf "$TMP/$FILE" -C tools/node --strip-components 1
+fi
+PATH="$HOME_DIR/tools/node/bin:$PATH" tools/node/bin/npm install --silent --no-fund --no-audit \
+  --prefix tools/wrangler wrangler@4 >/dev/null
+info "done"
+
+# ---------------------------------------------------------------- 4. settings
+say "4/5  Your settings"
+if [[ -f .env && $RECONFIGURE -eq 0 ]]; then
+  info "Keeping your existing settings in $HOME_DIR/.env (re-run with --reconfigure to change them)."
+else
+  info "Paste each key and press Enter. Keys are hidden while you paste. Press Enter to skip optional ones."
+  echo
+  info "REQUIRED  Anthropic API key: console.anthropic.com -> API Keys -> Create Key"
+  ask_secret "ANTHROPIC_API_KEY"; ANTHROPIC="$REPLY"
+  [[ -n "$ANTHROPIC" ]] || die "the Anthropic API key is required (agents can't think without it)"
+  echo
+  info "Stripe secret key, so businesses can take payments: dashboard.stripe.com -> Developers -> API keys"
+  ask_secret "STRIPE_SECRET_KEY (optional now)"; STRIPE="$REPLY"
+  echo
+  info "Cloudflare, so the websites are online: see the money-engine README"
+  ask "CLOUDFLARE_ACCOUNT_ID (optional now)"; CF_ID="$REPLY"
+  ask_secret "CLOUDFLARE_API_TOKEN (optional now)"; CF_TOKEN="$REPLY"
+  echo
+  info "Gmail, to email buyers their product: Google Account -> Security -> 2-Step Verification -> App passwords"
+  ask "Gmail address (optional now)"; GMAIL="$REPLY"
+  GMAIL_PW=""
+  if [[ -n "$GMAIL" ]]; then ask_secret "Gmail app password (16 letters)"; GMAIL_PW="${REPLY// /}"; fi
+  ask "Your business postal address, required by law in marketing emails (optional)"; POSTAL="$REPLY"
+  echo
+  ask_number "Maximum the whole system may spend per day, in USD" "20"; CAP="$REPLY"
+  ask_number "Budget for the first agent, in USD" "10"; START="$REPLY"
+  TOKEN="$(tools/venv/bin/python -c 'import secrets;print(secrets.token_urlsafe(24))')"
+  umask 077
+  {
+    echo "# AI Money Engine settings. Keep this file private."
+    echo "MODE=production"
+    echo "EMBEDDED_WORKER=true"
+    echo "ADMIN_TOKEN=$(q "$TOKEN")"
+    echo "LLM_PROVIDER=anthropic"
+    echo "LLM_MODEL=claude-opus-5-5"
+    echo "ANTHROPIC_API_KEY=$(q "$ANTHROPIC")"
+    echo "STRIPE_SECRET_KEY=$(q "$STRIPE")"
+    echo "SITE_HOST=auto"
+    echo "CLOUDFLARE_ACCOUNT_ID=$(q "$CF_ID")"
+    echo "CLOUDFLARE_API_TOKEN=$(q "$CF_TOKEN")"
+    if [[ -n "$GMAIL" ]]; then
+      echo "SMTP_HOST=smtp.gmail.com"
+      echo "SMTP_PORT=587"
+      echo "SMTP_USER=$(q "$GMAIL")"
+      echo "SMTP_PASSWORD=$(q "$GMAIL_PW")"
+      echo "SMTP_FROM=$(q "$GMAIL")"
+      echo "SUPPORT_EMAIL=$(q "$GMAIL")"
+    fi
+    echo "BUSINESS_POSTAL_ADDRESS=$(q "$POSTAL")"
+    echo "AUTONOMY=full"
+    echo "HARD_DAILY_SPEND_CAP=$(q "$CAP")"
+    echo "AUTO_START_BUDGET=$(q "$START")"
+  } > .env
+  umask 022
+  info "Saved to $HOME_DIR/.env"
+fi
+
+# ---------------------------------------------------------------- 5. run + auto-start
+say "5/5  Starting the engine"
+cat > run.sh <<RUN
+#!/bin/bash
+# Starts the engine in the foreground (used by the login item). Settings come from .env.
+cd "$HOME_DIR"
+set -a; . ./.env; set +a
+export PATH="$HOME_DIR/tools/node/bin:\$PATH"
+export DATABASE_URL="sqlite:///$HOME_DIR/data/money_engine.db"
+export SITES_DIR="$HOME_DIR/data/sites" WORKSPACES_DIR="$HOME_DIR/data/workspaces"
+export PUBLIC_BASE_URL="\${PUBLIC_BASE_URL:-http://localhost:$PORT}"
+export WRANGLER_CMD="$HOME_DIR/tools/node/bin/node $HOME_DIR/tools/wrangler/node_modules/wrangler/bin/wrangler.js"
+export WRANGLER_SEND_METRICS=false
+cd code
+CMD=("$HOME_DIR/tools/venv/bin/uvicorn" app.api:create_app --factory --host 127.0.0.1 --port $PORT)
+if command -v caffeinate >/dev/null; then exec caffeinate -i -s "\${CMD[@]}"; else exec "\${CMD[@]}"; fi
+RUN
+chmod +x run.sh
+
+if [[ "$OS" == "Darwin" ]]; then
+  PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+  mkdir -p "$HOME/Library/LaunchAgents"
+  cat > "$PLIST" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$HOME_DIR/run.sh</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>$HOME_DIR/logs/engine.log</string>
+  <key>StandardErrorPath</key><string>$HOME_DIR/logs/engine.log</string>
+</dict></plist>
+PL
+  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$PLIST"
+  cat > stop.sh <<S
+#!/bin/bash
+launchctl bootout "gui/\$(id -u)/$LABEL" && echo "Engine stopped. Run start.sh to start it again."
+S
+  cat > start.sh <<S
+#!/bin/bash
+launchctl bootstrap "gui/\$(id -u)" "$PLIST" 2>/dev/null || launchctl kickstart -k "gui/\$(id -u)/$LABEL"
+echo "Engine started: http://localhost:$PORT"
+S
+else
+  # Linux: run in the background now (use a systemd user service for start-on-boot).
+  pkill -f "$HOME_DIR/tools/venv/bin/uvicorn" 2>/dev/null || true
+  nohup "$HOME_DIR/run.sh" >>"$HOME_DIR/logs/engine.log" 2>&1 &
+  printf '#!/bin/bash\npkill -f "%s/tools/venv/bin/uvicorn" && echo stopped\n' "$HOME_DIR" > stop.sh
+  printf '#!/bin/bash\nnohup "%s/run.sh" >>"%s/logs/engine.log" 2>&1 &\necho started\n' "$HOME_DIR" "$HOME_DIR" > start.sh
+fi
+chmod +x stop.sh start.sh
+
+for _ in $(seq 1 60); do
+  curl -fs "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
+  sleep 1
+done
+curl -fs "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 || die "the engine did not start; see $HOME_DIR/logs/engine.log"
+
+TOKEN_NOW="$(set -a; . ./.env; printf '%s' "$ADMIN_TOKEN")"
+say "✅ The AI Money Engine is running"
+info "Dashboard:           http://localhost:$PORT"
+info "Dashboard password:  $TOKEN_NOW   (paste it in the 'Admin token' box, then Save)"
+info "Settings file:       $HOME_DIR/.env"
+info "Log file:            $HOME_DIR/logs/engine.log"
+info "Stop / start:        $HOME_DIR/stop.sh   /   $HOME_DIR/start.sh"
+if [[ "$OS" == "Darwin" ]]; then
+  info "It starts by itself whenever you log in, and keeps the Mac awake while it runs."
+  info "Keep the Mac plugged in. A MacBook with its lid closed still sleeps unless an external display is attached."
+  command -v open >/dev/null && open "http://localhost:$PORT" || true
+fi
