@@ -29,7 +29,7 @@ exec 3<"$TTY"                      # open the keyboard once; every question read
 ask()  { # ask "Question" [default] -> REPLY
   local q="$1" def="${2:-}"
   if [[ -n "$def" ]]; then printf '  %s [%s]: ' "$q" "$def" >&2; else printf '  %s: ' "$q" >&2; fi
-  IFS= read -r -u 3 REPLY || REPLY=""
+  IFS= read -r -u 3 REPLY || die "no keyboard input (run the installer in Terminal)"
   [[ -z "$REPLY" ]] && REPLY="$def"
   return 0
 }
@@ -43,11 +43,48 @@ ask_number() { # re-asks until the answer is a positive number
 ask_secret() { # hidden input
   printf '  %s: ' "$1" >&2
   if [[ -t 3 ]]; then stty -echo <&3; fi
-  IFS= read -r -u 3 REPLY || REPLY=""
+  IFS= read -r -u 3 REPLY || die "no keyboard input (run the installer in Terminal)"
   if [[ -t 3 ]]; then stty echo <&3; fi
   printf '\n' >&2
   return 0
 }
+trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"; printf '%s' "$v"; }
+# Live key checks. Print "ok", "bad" or "unknown" (no internet / service unreachable).
+check_gemini() {
+  local c; c="$(curl -s -o /dev/null -w '%{http_code}' -H "x-goog-api-key: $1" \
+    "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")"
+  case "$c" in 200) echo ok ;; 400|401|403) echo bad ;; *) echo unknown ;; esac
+}
+check_anthropic() {
+  local c; c="$(curl -s -o /dev/null -w '%{http_code}' -H "x-api-key: $1" -H "anthropic-version: 2023-06-01" \
+    "https://api.anthropic.com/v1/models")"
+  case "$c" in 200) echo ok ;; 401|403) echo bad ;; *) echo unknown ;; esac
+}
+check_cloudflare() { # account token first, then user token
+  local b
+  b="$(curl -s -H "Authorization: Bearer $2" "https://api.cloudflare.com/client/v4/accounts/$1/tokens/verify")" || { echo unknown; return; }
+  if [[ "$b" == *'"success":true'* ]]; then echo ok; return; fi
+  b="$(curl -s -H "Authorization: Bearer $2" "https://api.cloudflare.com/client/v4/user/tokens/verify")" || { echo unknown; return; }
+  if [[ "$b" == *'"success":true'* ]]; then echo ok; elif [[ -n "$b" ]]; then echo bad; else echo unknown; fi
+}
+# ask_key "NAME" checker [optional] -> REPLY ; re-asks while the service says the key is wrong
+ask_key() {
+  local name="$1" checker="$2" optional="${3:-}" result
+  while true; do
+    ask_secret "$name${optional:+ (optional now)}"; REPLY="$(trim "$REPLY")"
+    if [[ -z "$REPLY" ]]; then
+      [[ -n "$optional" ]] && return 0
+      printf '  This one is required. Paste it, then press Enter.\n' >&2; continue
+    fi
+    result="$($checker "$REPLY")"
+    case "$result" in
+      ok) printf '  \033[32m✓ key works\033[0m\n' >&2; return 0 ;;
+      unknown) printf '  (could not check it right now; saving it anyway)\n' >&2; return 0 ;;
+      *) printf '  \033[31m✗ that key was rejected.\033[0m Copy it again (whole key, nothing extra) and paste.\n' >&2 ;;
+    esac
+  done
+}
+
 sha256() { if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1; }
 q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }   # single-quote a value for .env
 
@@ -106,6 +143,10 @@ info "done"
 
 # ---------------------------------------------------------------- 4. settings
 say "4/5  Your settings"
+if [[ -f .env ]] && ! bash -n .env 2>/dev/null; then
+  info "Your settings file is damaged (probably a missing or curly quote mark), so let's enter the keys again."
+  mv .env ".env.damaged.$(date +%s)"
+fi
 if [[ -f .env && $RECONFIGURE -eq 0 ]]; then
   info "Keeping your existing settings in $HOME_DIR/.env (re-run with --reconfigure to change them)."
 else
@@ -117,22 +158,24 @@ else
   while true; do ask "Type 1 or 2" "1"; [[ "$REPLY" == 1 || "$REPLY" == 2 ]] && break; done
   AI="$REPLY"; ANTHROPIC=""; GEMINI=""
   if [[ "$AI" == 1 ]]; then
-    ask_secret "GEMINI_API_KEY"; GEMINI="$REPLY"
-    [[ -n "$GEMINI" ]] || die "the Gemini API key is required (agents can't think without it)"
+    ask_key "GEMINI_API_KEY" check_gemini; GEMINI="$REPLY"
   else
-    ask_secret "ANTHROPIC_API_KEY"; ANTHROPIC="$REPLY"
-    [[ -n "$ANTHROPIC" ]] || die "the Anthropic API key is required (agents can't think without it)"
+    ask_key "ANTHROPIC_API_KEY" check_anthropic; ANTHROPIC="$REPLY"
   fi
   echo
   info "Stripe secret key, so businesses can take payments: dashboard.stripe.com -> Developers -> API keys"
-  ask_secret "STRIPE_SECRET_KEY (optional now)"; STRIPE="$REPLY"
+  ask_secret "STRIPE_SECRET_KEY (optional now)"; STRIPE="$(trim "$REPLY")"
   echo
   info "Cloudflare, so the websites are online: see the money-engine README"
-  ask "CLOUDFLARE_ACCOUNT_ID (optional now)"; CF_ID="$REPLY"
-  ask_secret "CLOUDFLARE_API_TOKEN (optional now)"; CF_TOKEN="$REPLY"
+  ask "CLOUDFLARE_ACCOUNT_ID (optional now)"; CF_ID="$(trim "$REPLY")"
+  CF_TOKEN=""
+  if [[ -n "$CF_ID" ]]; then
+    check_cf() { check_cloudflare "$CF_ID" "$1"; }
+    ask_key "CLOUDFLARE_API_TOKEN" check_cf optional; CF_TOKEN="$REPLY"
+  fi
   echo
   info "Gmail, to email buyers their product: Google Account -> Security -> 2-Step Verification -> App passwords"
-  ask "Gmail address (optional now)"; GMAIL="$REPLY"
+  ask "Gmail address (optional now)"; GMAIL="$(trim "$REPLY")"
   GMAIL_PW=""
   if [[ -n "$GMAIL" ]]; then ask_secret "Gmail app password (16 letters)"; GMAIL_PW="${REPLY// /}"; fi
   ask "Your business postal address, required by law in marketing emails (optional)"; POSTAL="$REPLY"
@@ -181,6 +224,10 @@ cat > run.sh <<RUN
 #!/bin/bash
 # Starts the engine in the foreground (used by the login item). Settings come from .env.
 cd "$HOME_DIR"
+if ! bash -n .env; then
+  echo "SETTINGS FILE IS DAMAGED (\$(date)): fix $HOME_DIR/.env or run the installer with --reconfigure"
+  sleep 300; exit 1
+fi
 set -a; . ./.env; set +a
 export PATH="$HOME_DIR/tools/node/bin:\$PATH"
 export DATABASE_URL="sqlite:///$HOME_DIR/data/money_engine.db"
