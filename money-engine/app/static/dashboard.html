@@ -119,7 +119,11 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const fmtT = t => t ? new Date(t + "Z").toLocaleString() : "—";
 let state = {};
 $("token").value = localStorage.getItem("me_token") || "";
-function saveToken(){ localStorage.setItem("me_token", $("token").value); load(); }
+function saveToken(){
+  // forgive common copy mistakes: spaces, quotes, or the whole "ADMIN_TOKEN='...'" line
+  const v = $("token").value.trim().replace(/^ADMIN_TOKEN\s*=\s*/, "").replace(/^['"]+|['"]+$/g, "");
+  $("token").value = v; localStorage.setItem("me_token", v); load();
+}
 async function api(path, opts = {}) {
   const r = await fetch(path, {...opts, headers: {"Content-Type": "application/json",
     ...(localStorage.getItem("me_token") ? {Authorization: "Bearer " + localStorage.getItem("me_token")} : {})}});
