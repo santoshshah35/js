@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 
 import httpx
@@ -34,6 +35,7 @@ class LLMResult:
 
 
 MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "8000"))
+GEMINI_MAX_TOKENS = int(os.getenv("GEMINI_MAX_TOKENS", "32000"))  # Gemini counts thinking tokens here too
 # Models that accept the server-side refusal fallback parameter.
 _FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"}
 
@@ -96,6 +98,84 @@ class OpenAIProvider:
                          body["usage"]["prompt_tokens"], body["usage"]["completion_tokens"], st.llm_model)
 
 
+class GeminiProvider:
+    """Google Gemini (works with the free tier: aistudio.google.com -> Get API key).
+    Uses the newest stable 'flash' model unless GEMINI_MODEL is set."""
+    name = "gemini"
+    API = "https://generativelanguage.googleapis.com/v1beta"
+    _model_cache: str | None = None
+    SKIP = ("lite", "image", "tts", "live", "audio", "embedding", "exp", "thinking", "native", "computer")
+
+    def __init__(self):
+        if not config.settings.gemini_api_key:
+            raise LLMError("GEMINI_API_KEY is not set")
+        self.headers = {"x-goog-api-key": config.settings.gemini_api_key}
+
+    def model(self) -> str:
+        if config.settings.gemini_model:
+            return config.settings.gemini_model.removeprefix("models/")
+        if GeminiProvider._model_cache:
+            return GeminiProvider._model_cache
+        r = httpx.get(f"{self.API}/models", headers=self.headers, params={"pageSize": 1000}, timeout=30)
+        if r.status_code >= 400:
+            raise LLMError(f"Gemini model list failed ({r.status_code}): {r.text[:300]}")
+        names = [m["name"].removeprefix("models/") for m in r.json().get("models", [])
+                 if "generateContent" in m.get("supportedGenerationMethods", [])]
+        flash = [n for n in names if "flash" in n and not any(k in n for k in self.SKIP)]
+        if not flash:
+            raise LLMError(f"no Gemini flash model available to this key (set GEMINI_MODEL); saw {names[:10]}")
+
+        def rank(n: str):
+            ver = [int(x) for x in re.findall(r"\d+", n.split("flash")[0])] or [0]
+            return (ver, "preview" not in n, "latest" not in n, -len(n))
+        GeminiProvider._model_cache = max(flash, key=rank)
+        return GeminiProvider._model_cache
+
+    def _call(self, model: str, body: dict) -> httpx.Response:
+        return httpx.post(f"{self.API}/models/{model}:generateContent", headers=self.headers, json=body, timeout=300)
+
+    def complete(self, system: str, prompt: str, schema: dict, purpose: str) -> LLMResult:
+        from app.safety import LimitExceeded
+
+        model = self.model()
+        base = {"systemInstruction": {"parts": [{"text": system}]},
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+        gen = {"maxOutputTokens": GEMINI_MAX_TOKENS}
+        r = self._call(model, base | {"generationConfig": gen | {
+            "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}}})
+        if r.status_code == 400:
+            # models that don't know responseFormat yet: the previous structured-output fields
+            first = r.text[:300]
+            r = self._call(model, base | {"generationConfig": gen | {
+                "responseMimeType": "application/json", "responseJsonSchema": schema}})
+            if r.status_code == 400:
+                raise LLMError(f"Gemini rejected the request: {first} | {r.text[:300]}")
+        if r.status_code == 404:
+            GeminiProvider._model_cache = None  # model retired: pick a current one next time
+            raise LLMError(f"Gemini model {model} not found; will choose another")
+        if r.status_code == 429:
+            raise LimitExceeded("Gemini free-tier rate limit reached; will retry later")
+        if r.status_code >= 400:
+            raise LLMError(f"Gemini request failed ({r.status_code}): {r.text[:400]}")
+        body = r.json()
+        if (body.get("promptFeedback") or {}).get("blockReason"):
+            raise LLMError(f"Gemini blocked the request ({purpose}): {body['promptFeedback']['blockReason']}")
+        cand = (body.get("candidates") or [{}])[0]
+        reason = cand.get("finishReason")
+        if reason == "MAX_TOKENS":
+            raise LLMError("response truncated at max tokens")
+        if reason not in (None, "STOP"):
+            raise LLMError(f"Gemini stopped ({reason}) for {purpose}")
+        text = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []) if not p.get("thought"))
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as e:
+            raise LLMError(f"Gemini returned invalid JSON for {purpose}: {e}") from e
+        u = body.get("usageMetadata") or {}
+        out = (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0)
+        return LLMResult(data, u.get("promptTokenCount") or 0, out, body.get("modelVersion") or model)
+
+
 class MockProvider:
     """Deterministic canned output. DEVELOPMENT / TEST ONLY."""
     name = "mock"
@@ -114,6 +194,8 @@ def get_provider():
         return AnthropicProvider()
     if p == "openai":
         return OpenAIProvider()
+    if p == "gemini":
+        return GeminiProvider()
     if p == "mock":
         return MockProvider()
     raise LLMError(f"unknown LLM_PROVIDER '{p}'")

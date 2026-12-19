@@ -111,9 +111,18 @@ if [[ -f .env && $RECONFIGURE -eq 0 ]]; then
 else
   info "Paste each key and press Enter. Keys are hidden while you paste. Press Enter to skip optional ones."
   echo
-  info "REQUIRED  Anthropic API key: console.anthropic.com -> API Keys -> Create Key"
-  ask_secret "ANTHROPIC_API_KEY"; ANTHROPIC="$REPLY"
-  [[ -n "$ANTHROPIC" ]] || die "the Anthropic API key is required (agents can't think without it)"
+  info "Which AI should the agents use?"
+  info "  1 = Google Gemini, FREE (key: aistudio.google.com/apikey -> Create API key)"
+  info "  2 = Anthropic Claude, paid, best quality (key: console.anthropic.com -> API Keys)"
+  while true; do ask "Type 1 or 2" "1"; [[ "$REPLY" == 1 || "$REPLY" == 2 ]] && break; done
+  AI="$REPLY"; ANTHROPIC=""; GEMINI=""
+  if [[ "$AI" == 1 ]]; then
+    ask_secret "GEMINI_API_KEY"; GEMINI="$REPLY"
+    [[ -n "$GEMINI" ]] || die "the Gemini API key is required (agents can't think without it)"
+  else
+    ask_secret "ANTHROPIC_API_KEY"; ANTHROPIC="$REPLY"
+    [[ -n "$ANTHROPIC" ]] || die "the Anthropic API key is required (agents can't think without it)"
+  fi
   echo
   info "Stripe secret key, so businesses can take payments: dashboard.stripe.com -> Developers -> API keys"
   ask_secret "STRIPE_SECRET_KEY (optional now)"; STRIPE="$REPLY"
@@ -137,9 +146,14 @@ else
     echo "MODE=production"
     echo "EMBEDDED_WORKER=true"
     echo "ADMIN_TOKEN=$(q "$TOKEN")"
-    echo "LLM_PROVIDER=anthropic"
-    echo "LLM_MODEL=claude-opus-5-5"
-    echo "ANTHROPIC_API_KEY=$(q "$ANTHROPIC")"
+    if [[ "$AI" == 1 ]]; then
+      echo "LLM_PROVIDER=gemini"
+      echo "GEMINI_API_KEY=$(q "$GEMINI")"
+    else
+      echo "LLM_PROVIDER=anthropic"
+      echo "LLM_MODEL=claude-opus-5-5"
+      echo "ANTHROPIC_API_KEY=$(q "$ANTHROPIC")"
+    fi
     echo "STRIPE_SECRET_KEY=$(q "$STRIPE")"
     echo "SITE_HOST=auto"
     echo "CLOUDFLARE_ACCOUNT_ID=$(q "$CF_ID")"

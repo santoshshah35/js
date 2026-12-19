@@ -45,10 +45,15 @@ class Settings:
     llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "claude-opus-5-5"))
     llm_effort: str = field(default_factory=lambda: _env("LLM_EFFORT", "low"))
     # USD per 1M tokens, used for API cost tracking (set to your provider's price).
-    llm_input_price: float = field(default_factory=lambda: _float("LLM_INPUT_PRICE_PER_MTOK", 4.0))
-    llm_output_price: float = field(default_factory=lambda: _float("LLM_OUTPUT_PRICE_PER_MTOK", 20.0))
+    # Gemini's free tier costs nothing, so its default price is 0; set these if you use a paid key.
+    llm_input_price: float = field(default_factory=lambda: _float(
+        "LLM_INPUT_PRICE_PER_MTOK", 0.0 if _env("LLM_PROVIDER") == "gemini" else 4.0))
+    llm_output_price: float = field(default_factory=lambda: _float(
+        "LLM_OUTPUT_PRICE_PER_MTOK", 0.0 if _env("LLM_PROVIDER") == "gemini" else 20.0))
     anthropic_api_key: str | None = field(default_factory=lambda: _env("ANTHROPIC_API_KEY"))
     openai_api_key: str | None = field(default_factory=lambda: _env("OPENAI_API_KEY"))
+    gemini_api_key: str | None = field(default_factory=lambda: _env("GEMINI_API_KEY"))
+    gemini_model: str | None = field(default_factory=lambda: _env("GEMINI_MODEL"))
 
     # Payments
     stripe_secret_key: str | None = field(default_factory=lambda: _env("STRIPE_SECRET_KEY"))
@@ -91,7 +96,8 @@ class Settings:
 
     def llm_ready(self) -> bool:
         return self.llm_provider == "mock" or bool(
-            {"anthropic": self.anthropic_api_key, "openai": self.openai_api_key}.get(self.llm_provider))
+            {"anthropic": self.anthropic_api_key, "openai": self.openai_api_key,
+             "gemini": self.gemini_api_key}.get(self.llm_provider))
 
     @property
     def is_production(self) -> bool:
@@ -109,6 +115,7 @@ class Settings:
         return {
             "anthropic": bool(self.anthropic_api_key),
             "openai": bool(self.openai_api_key),
+            "gemini": bool(self.gemini_api_key),
             "stripe": bool(self.stripe_secret_key),
             "stripe_webhook": bool(self.stripe_webhook_secret),
             "smtp": bool(self.smtp_host and self.smtp_from),

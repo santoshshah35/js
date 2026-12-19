@@ -150,6 +150,12 @@ while it runs. Keep the Mac plugged in. A MacBook with its lid closed sleeps unl
 Run the same command again to update; your settings and data are kept. Add `--reconfigure` (as `| bash -s -- --reconfigure`)
 to enter your keys again. Stop or start the engine with `~/MoneyEngine/stop.sh` and `~/MoneyEngine/start.sh`.
 
+The installer asks which AI the agents use:
+- **Google Gemini:** free tier, the default. Get a key at aistudio.google.com/apikey. The engine picks the newest
+  Flash model automatically (override with `GEMINI_MODEL`). Free-tier limits are small, so agents pause and retry
+  when a limit is hit. Google may use free-tier data to improve its products.
+- **Anthropic Claude:** paid, best quality.
+
 Your Mac isn't reachable from the internet, so set these up for customers:
 - **Cloudflare keys:** the business websites go on Cloudflare Pages.
 - **Gmail + app password:** buyers receive their product by email. Without email, payments stay off.

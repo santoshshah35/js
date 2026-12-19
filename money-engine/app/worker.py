@@ -86,7 +86,7 @@ def execute(task_id: int) -> str:
             t = s.get(Task, task_id)
             t.last_error = f"{type(e).__name__}: {e}"[:2000]
             agent = s.get(Agent, t.agent_id) if t.agent_id else None
-            if any(k in t.last_error for k in ("AuthenticationError", "invalid x-api-key", "401 Unauthorized")):
+            if any(k in t.last_error for k in ("AuthenticationError", "invalid x-api-key", "401 Unauthorized", "API_KEY_INVALID", "API key not valid")):
                 notify(s, "An API key was rejected (wrong or expired). Check the keys in your settings "
                           f"(.env or the host's environment variables) and restart. Detail: {t.last_error[:160]}",
                        "error")
