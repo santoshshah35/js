@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app import config
 from app.agents.common import BOOL, STR, arr, strict_schema
-from app.core import notify
+from app.core import activity, notify
 from app.finance import agent_pnl, apply_profit_share
 from app.integrations import email_client, hosting, sites, stripe_client
 from app.llm import complete_json
@@ -51,6 +51,7 @@ def marketing(s, agent: Agent, task) -> dict:
         s.flush()
         require_permission(s, "marketing", "publish_site", agent.id)
         hosting.publish_site(s, biz)
+        activity(s, agent.id, "marketing", f"Published SEO article '{piece.title}'", business_id=biz.id)
         out.append(piece.id)
     return {"articles": out}
 
@@ -92,6 +93,8 @@ def sales(s, agent: Agent, task) -> dict:
                     lead.stage = "contacted"
                     sent += 1
                 mark_executed(s, appr)
+    if sent:
+        activity(s, agent.id, "sales", f"Emailed {sent} interested customer(s)")
     funnel = [{"business": b.name, "views": b.page_views, "checkout_clicks": b.checkout_clicks,
                "leads": len(s.scalars(select(Lead).where(Lead.business_id == b.id)).all())} for b in _businesses(s, agent)]
     return {"emails_sent": sent, "cold_leads_awaiting_approval": pending_cold, "funnel": funnel}
@@ -115,6 +118,7 @@ def support(s, agent: Agent, task) -> dict:
             if r["escalate"]:
                 inq.status = "escalated"
                 escalated += 1
+                activity(s, agent.id, "support", f"Sent a customer question to you: {r['reason']}", business_id=biz.id)
                 notify(s, f"Support escalation for {biz.name} (inquiry #{inq.id}): {r['reason']}", "warn")
                 continue
             if email_client.configured():
@@ -124,6 +128,7 @@ def support(s, agent: Agent, task) -> dict:
             else:
                 inq.status = "drafted"  # reply stored; SMTP not configured
             answered += 1
+            activity(s, agent.id, "support", f"Answered a customer question ({inq.status})", business_id=biz.id)
     return {"answered": answered, "escalated": escalated}
 
 
@@ -137,6 +142,8 @@ def finance(s, agent: Agent, task) -> dict:
     delivered = deliver_by_email(s, agent)
     require_permission(s, "finance", "profit_share", agent.id)
     shared = apply_profit_share(s, agent)
+    if shared:
+        activity(s, agent.id, "money", f"Sent ${shared:.2f} profit share to its parent agent", amount=shared)
     return {"new_sales": synced, "emailed_products": delivered, "profit_shared": shared,
             "pnl": agent_pnl(s, agent.id)}
 
@@ -162,6 +169,7 @@ def deliver_by_email(s, agent: Agent) -> int:
                                   attachments=[(f"{biz.slug}.html", page, "text", "html")])
                 d.status, d.sent_at, d.last_error = "sent", now(), None
                 sent += 1
+                activity(s, agent.id, "money", f"Emailed the product to a buyer of {biz.name}", business_id=biz.id)
             except Exception as e:  # noqa: BLE001 — retried next sync; escalated after 5 tries
                 d.last_error = str(e)[:500]
                 if d.attempts >= 5:

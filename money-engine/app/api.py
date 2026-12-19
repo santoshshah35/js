@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from app import config
 from app.agents import factory
 from app.agents.ceo import enqueue
-from app.core import audit, get_policy, get_state, notify
+from app.core import activity, audit, get_policy, get_state, notify
 from app.db import init_engine, session_scope
 from app.finance import agent_pnl, record, totals, treasury
 from app.integrations import sites, stripe_client
@@ -184,6 +184,20 @@ def _routes(app: FastAPI) -> None:
                               "cost": float(s.scalar(select(func.coalesce(func.sum(ApiUsage.cost), 0.0))))},
                 "health": _health(s),
             }
+
+    @app.get("/api/live", dependencies=admin)
+    def live_view():
+        from app.live import live
+
+        with session_scope() as s:
+            return live(s)
+
+    @app.get("/api/activity", dependencies=admin)
+    def activity_feed(limit: int = 30):
+        from app.live import recent_feed
+
+        with session_scope() as s:
+            return recent_feed(s, limit)
 
     @app.get("/api/timeseries", dependencies=admin)
     def timeseries(days: int = 30):
@@ -438,6 +452,8 @@ def _routes(app: FastAPI) -> None:
             tx = record(s, agent_id=b.agent_id, business_id=b.id, kind="revenue", category="sale",
                         amount=b.price_usd, source="simulation", external_id=f"sim-{b.id}-{n}-{now().timestamp()}",
                         description="SIMULATED sale (development mode)", simulated=True)
+            activity(s, b.agent_id, "money", f"Sale: ${b.price_usd:.2f} for {b.name}",
+                     business_id=b.id, amount=b.price_usd, simulated=True)
             return {"id": tx.id, "simulated": True}
 
     # ------------------------------------------------------------ public business sites

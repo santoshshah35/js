@@ -48,6 +48,27 @@ td.num,th.num{text-align:right}
 .chart{position:relative}.chart svg{display:block;width:100%;height:220px}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--text-secondary);margin-bottom:6px}
 .legend i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.live-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:16px;align-items:start}
+.agent-card{background:var(--surface-1);border:1px solid var(--border);border-radius:14px;padding:16px 18px;display:grid;gap:12px;align-content:start}
+.agent-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.agent-head .nm{font-size:16px;font-weight:650}
+.pill{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--border);color:var(--text-secondary);white-space:nowrap}
+.pill.ai{border-color:var(--accent);color:var(--accent)}
+.now{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--surface-0);font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;margin-top:5px;background:var(--text-secondary)}
+.dot.working{background:var(--good);animation:pulse 1.2s infinite}.dot.queued{background:var(--good)}
+.dot.waiting{background:var(--warn)}.dot.stopped{background:var(--bad)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(10,125,44,.5)}70%{box-shadow:0 0 0 8px rgba(10,125,44,0)}100%{box-shadow:0 0 0 0 rgba(10,125,44,0)}}
+.steps4{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.steps4 div{font-size:11px;text-align:center;padding:5px 0;border-radius:6px;background:var(--surface-0);color:var(--text-secondary)}
+.steps4 div.done{background:var(--accent);color:#fff}.steps4 div.cur{outline:2px solid var(--accent);color:var(--text-primary);font-weight:600}
+.money{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.money div{background:var(--surface-0);border-radius:8px;padding:7px 9px}.money .k{font-size:11px;color:var(--text-secondary)}
+.money .v{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums}
+.v.pos{color:var(--good)}.v.neg{color:var(--bad)}
+.feed{list-style:none;margin:0;padding:0;display:grid;gap:5px;font-size:13px}
+.feed li{display:flex;gap:8px}.feed .t{color:var(--text-secondary);font-size:11px;min-width:58px;padding-top:2px}
+.bizline{font-size:13px;color:var(--text-secondary)}.bizline b{color:var(--text-primary)}
 .tip{position:absolute;pointer-events:none;background:var(--surface-1);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.12);display:none;white-space:nowrap;z-index:2}
 .policy{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 16px}
 .policy label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px}
@@ -72,6 +93,9 @@ a{color:var(--accent)}
 <main>
   <div id="banners"></div>
   <div class="tiles" id="tiles"></div>
+
+  <div class="card"><h2>Live agents <span class="muted">what each AI agent is doing right now and what it earns · updates every 5 seconds</span></h2>
+    <div class="live-grid" id="live"><p class="muted">Loading…</p></div></div>
 
   <div class="grid2">
     <div class="card"><h2>Revenue &amp; expenses <span class="muted">daily, last 30 days, USD</span></h2>
@@ -125,7 +149,7 @@ $("token").value = localStorage.getItem("me_token") || "";
 function saveToken(){
   // forgive common copy mistakes: spaces, quotes, or the whole "ADMIN_TOKEN='...'" line
   const v = $("token").value.trim().replace(/^ADMIN_TOKEN\s*=\s*/, "").replace(/^['"]+|['"]+$/g, "");
-  $("token").value = v; localStorage.setItem("me_token", v); load();
+  $("token").value = v; localStorage.setItem("me_token", v); load(); loadLive();
 }
 async function api(path, opts = {}) {
   const r = await fetch(path, {...opts, headers: {"Content-Type": "application/json",
@@ -281,7 +305,7 @@ function render(ov, ts, agents, biz, opps, appr, tasks, txs, notes, pol, aud) {
     {h: "Allowed", f: a => a.allowed ? '<span class="st active">yes</span>' : '<span class="st failed">denied</span>'}, {h: "Details", f: a => `<pre>${esc(JSON.stringify(a.details))}</pre>`}], aud);
 }
 
-async function run(p) { try { await p; } catch (e) { alert(e.message); } load(); }
+async function run(p) { try { await p; } catch (e) { alert(e.message); } load(); loadLive(); }
 const act = (id, a) => run(api(`/api/agents/${id}/${a}`, {method: "POST"}).then(r => { if (a === "spawn") alert(r.spawned ? "Spawned " + r.spawned : r.approval_required ? "Approval #" + r.approval_required + " requested" : "Not allowed:\n" + r.blockers.join("\n")); }));
 const patchAgent = (id, body) => run(api(`/api/agents/${id}`, {method: "PATCH", body: JSON.stringify(body)}));
 const decide = (id, d) => run(api(`/api/approvals/${id}/${d}`, {method: "POST"}));
@@ -298,7 +322,44 @@ function savePolicy() {
   document.querySelectorAll("[id^=pol-]").forEach(el => { body[el.id.slice(4)] = el.type === "checkbox" ? el.checked : +el.value; });
   api("/api/policy", {method: "PUT", body: JSON.stringify(body)}).then(() => { $("polmsg").textContent = "Saved."; load(); }).catch(e => $("polmsg").textContent = e.message);
 }
-load(); setInterval(load, 15000);
+const ago = t => { if (!t) return ""; const s = Math.max(0, (Date.now() - new Date(t + "Z")) / 1000);
+  return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + "m ago" : s < 86400 ? Math.floor(s / 3600) + "h ago" : Math.floor(s / 86400) + "d ago"; };
+const at = t => t ? new Date(t + "Z").toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "";
+const ICON = {research: "🔎", build: "🛠️", publish: "🌐", marketing: "📣", sales: "✉️", support: "💬", money: "💰", network: "🧬", alert: "⚠️"};
+async function loadLive() {
+  let rows; try { rows = await api("/api/live"); } catch (e) { return; }
+  if (!rows.length) { $("live").innerHTML = '<p class="muted">No agents yet. With auto-start on, the first one appears as soon as the AI key works.</p>'; return; }
+  $("live").innerHTML = rows.map(a => {
+    const e = a.earnings, n = a.now, b = a.business;
+    const steps = ["Research", "Build", "Operate", "Earning"].map((s, i) =>
+      `<div class="${i < a.stage_index ? "done" : i === a.stage_index ? "cur" : ""}">${i < a.stage_index ? "✓ " : ""}${s}</div>`).join("");
+    const nowLine = n.state === "waiting" ? `${esc(n.text)}<div class="muted">retrying at ${at(n.until)}</div>`
+      : n.state === "working" ? `<b>${esc(n.text)}</b><div class="muted">started ${ago(n.since)}</div>` : esc(n.text);
+    const model = a.ai.model ? `${esc(a.ai.model)}` : esc(a.ai.provider);
+    const biz = b ? `<div class="bizline">Business: <b>${esc(b.name)}</b>${b.simulated ? '<span class="sim">SIMULATED</span>' : ""} · ${esc(b.status)}
+        ${b.site_url ? ` · <a href="${esc(b.site_url)}" target="_blank" rel="noopener">open website ↗</a>` : ""}
+        <br>${b.views} visits · ${b.checkout_clicks} checkout clicks · ${b.articles} articles · ${b.taking_payments ? "taking payments" : "payments not set up yet"}</div>`
+      : '<div class="bizline">No business yet</div>';
+    const cls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
+    return `<div class="agent-card">
+      <div class="agent-head"><span class="nm">${esc(a.name)}</span>${st(a.status)}
+        <span class="pill ai" title="AI model this agent thinks with">🤖 ${model} · ${a.ai.calls} AI calls</span>
+        <span class="pill">${a.parent_id ? "child agent" : "first agent"} · ${esc(a.uid)}</span></div>
+      <div class="now"><span class="dot ${esc(n.state)}"></span><div>${nowLine}</div></div>
+      <div class="steps4">${steps}</div>
+      ${biz}
+      <div class="money">
+        <div><div class="k">Earned</div><div class="v ${cls(e.revenue)}">${usd(e.revenue)}</div><div class="k">${e.sales} sale${e.sales === 1 ? "" : "s"} · ${usd(e.revenue_today)} today</div></div>
+        <div><div class="k">AI cost</div><div class="v">${usd(e.ai_cost)}</div><div class="k">all costs ${usd(e.expenses)}</div></div>
+        <div><div class="k">Profit</div><div class="v ${cls(e.profit)}">${usd(e.profit)}</div></div>
+        <div><div class="k">Budget left</div><div class="v">${usd(e.budget_left)}</div><div class="k">of ${usd(e.budget)} given</div></div>
+      </div>
+      <ul class="feed">${a.activity.length ? a.activity.map(x => `<li><span class="t">${ago(x.at)}</span><span>${ICON[x.kind] || "•"} ${esc(x.text)}${x.simulated ? ' <span class="sim">SIMULATED</span>' : ""}</span></li>`).join("")
+        : '<li class="muted">Nothing done yet.</li>'}</ul>
+    </div>`;
+  }).join("");
+}
+load(); loadLive(); setInterval(load, 15000); setInterval(loadLive, 5000);
 </script>
 </body>
 </html>

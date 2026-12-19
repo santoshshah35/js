@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app import config
 from app.agents.common import STR, arr, mock_mode, strict_schema, workspace
-from app.core import notify
+from app.core import activity, notify
 from app.integrations import hosting, sites, stripe_client
 from app.llm import complete_json
 from app.models import Agent, Business, Opportunity
@@ -58,6 +58,8 @@ def run(s, agent: Agent, task) -> dict:
                        simulated=mock_mode(), launch_steps={"plan": True})
         s.add(biz)
         s.flush()
+        activity(s, agent.id, "build", f"Wrote the business plan and brand: '{biz.name}' - {plan['tagline']}",
+                 business_id=biz.id)
 
     steps = dict(biz.launch_steps)
     if not steps.get("product"):
@@ -70,6 +72,9 @@ def run(s, agent: Agent, task) -> dict:
         with open(path, "w") as f:
             f.write(biz.product_html)
         steps["product"] = True
+        activity(s, agent.id, "build", f"Wrote the product people will buy ({len(product['sections'])} "
+                 f"section{'' if len(product['sections']) == 1 else 's'})",
+                 business_id=biz.id)
 
     biz.launch_steps = steps
     if not steps.get("payment"):
@@ -80,6 +85,7 @@ def run(s, agent: Agent, task) -> dict:
             biz.stripe_product_id, biz.stripe_price_id = link["product_id"], link["price_id"]
             biz.payment_link_id, biz.payment_link_url = link["link_id"], link["url"]
             steps["payment"], steps["delivery"] = True, link["delivery"]
+            activity(s, agent.id, "build", f"Set up Stripe checkout at ${biz.price_usd:.0f}", business_id=biz.id)
         elif not steps.get("payment_notice"):
             why = ("set STRIPE_SECRET_KEY" if not config.settings.stripe_secret_key else
                    "no way to deliver the product: make PUBLIC_BASE_URL a public https URL or configure SMTP")
@@ -89,6 +95,9 @@ def run(s, agent: Agent, task) -> dict:
 
     require_permission(s, "builder", "publish_site", agent.id)
     hosting.publish_site(s, biz)
+    activity(s, agent.id, "publish", f"Published the website: {biz.site_url}" + (
+        "" if biz.launch_steps.get("payment") else " (can't take payments until Stripe is set up)"),
+             business_id=biz.id)
     steps = dict(biz.launch_steps)
     steps["analytics"] = config.settings.site_host == "local" or config.settings.api_is_public
     biz.launch_steps = steps

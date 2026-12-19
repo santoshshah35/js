@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 
 from app.agents import factory
 from app.agents.common import remember
-from app.core import audit, get_policy, notify
+from app.core import activity, audit, get_policy, notify
 from app.finance import agent_pnl
 from app.models import Agent, Business, Inquiry, Task, now
 from app.safety import ApprovalRequired, agent_remaining_budget
@@ -79,6 +79,7 @@ def evaluate(s, _agent, task) -> dict:
             paused.append(agent.uid)
             audit(s, "ceo", "pause_agent", agent_id=agent.id, reason=reason)
             notify(s, f"Agent {agent.uid} -> {agent.status}: {reason}", "warn")
+            activity(s, agent.id, "alert", f"Stopped ({agent.status}): {reason}")
             continue
         for b in s.scalars(select(Business).where(Business.agent_id == agent.id)).all():
             conv = (b.checkout_clicks / b.page_views) if b.page_views else None

@@ -253,6 +253,19 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class Activity(Base):
+    """Plain-language log of what each agent did, shown live on the dashboard."""
+    __tablename__ = "activity"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id"))
+    business_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String(30))  # research|build|publish|marketing|sales|support|money|network|alert
+    text: Mapped[str] = mapped_column(Text)
+    amount: Mapped[float | None] = mapped_column(Float, nullable=True)
+    simulated: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class Delivery(Base):
     """Product delivery by email, used when the post-payment page on this server isn't public."""
     __tablename__ = "deliveries"

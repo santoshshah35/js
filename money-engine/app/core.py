@@ -49,6 +49,16 @@ def audit(s, actor: str, action: str, *, agent_id: int | None = None, allowed: b
     durable_add(s, AuditLog(actor=actor, action=action, agent_id=agent_id, allowed=allowed, details=details))
 
 
+def activity(s, agent_id: int, kind: str, text: str, *, business_id: int | None = None,
+             amount: float | None = None, simulated: bool = False) -> None:
+    """Record what an agent just did, in plain words, for the live dashboard."""
+    from app.models import Activity
+
+    s.add(Activity(agent_id=agent_id, kind=kind, text=text[:500], business_id=business_id, amount=amount,
+                   simulated=simulated))
+    s.flush()
+
+
 def notify(s, message: str, level: str = "info") -> None:
     n = Notification(level=level, message=message, delivered=False)
     log.log(logging.WARNING if level != "info" else logging.INFO, "[notify] %s", message)

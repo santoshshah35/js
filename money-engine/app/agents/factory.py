@@ -11,7 +11,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 
 from app.agents.common import is_duplicate, workspace
-from app.core import audit, get_policy, get_state, notify
+from app.core import activity, audit, get_policy, get_state, notify
 from app.finance import agent_pnl, real_revenue, treasury
 from app.models import Agent, Opportunity, now
 from app.safety import ApprovalRequired, check_kill_switch, request_approval, require_permission
@@ -112,4 +112,7 @@ def spawn(s, parent: Agent, *, actor: str = "factory") -> Agent | None:
         child.stage = "building"
     get_state(s).last_spawn_at = now()
     notify(s, f"Spawned agent {child.uid} from {parent.uid} with budget ${child.budget:.2f}")
+    activity(s, parent.id, "network", f"Paid for a new agent '{child.name}' with ${child.budget:.2f} of profit")
+    activity(s, child.id, "network", f"Created by '{parent.name}' with a ${child.budget:.2f} budget"
+             + (f" to launch '{opp.title}'" if opp else ""))
     return child

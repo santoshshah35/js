@@ -4,7 +4,7 @@ from __future__ import annotations
 from sqlalchemy import select
 
 from app.agents.common import BOOL, INT, NUM, STR, arr, is_duplicate, mock_mode, recall, strict_schema
-from app.core import get_policy
+from app.core import activity, get_policy
 from app.llm import complete_json
 from app.models import Agent, Opportunity
 from app.safety import agent_remaining_budget, require_permission
@@ -77,6 +77,11 @@ def run(s, agent: Agent, task) -> dict:
     chosen = select_best(s, agent, saved, pol.max_risk_score, budget_left)
     if chosen:
         agent.stage = "building"
+        activity(s, agent.id, "research", f"Researched {len(saved)} business ideas and chose "
+                 f"'{chosen.title}' (score {chosen.total_score:.0f}/100, price ${chosen.price_usd:.0f})")
+    else:
+        activity(s, agent.id, "research", f"Researched {len(saved)} business ideas; none passed the risk, "
+                 "budget and duplicate checks, so it will research again")
     return {"candidates": len(saved), "selected": chosen.id if chosen else None}
 
 

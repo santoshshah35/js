@@ -358,3 +358,32 @@ def test_production_requires_admin_token(production):
     from app.api import create_app
     with pytest.raises(RuntimeError):
         create_app()
+
+
+def test_live_view_explains_each_agent():
+    from fastapi.testclient import TestClient
+
+    from app.api import create_app
+    c = TestClient(create_app())
+    c.post("/api/agents", json={"name": "root", "budget": 10})
+    c.post("/api/worker/tick")
+    c.post("/api/worker/tick")
+    biz = c.get("/api/businesses").json()[0]
+    c.post(f"/api/dev/simulate-sale/{biz['id']}")
+    a = c.get("/api/live").json()[0]
+    assert a["ai"]["provider"] == "mock" and a["ai"]["calls"] >= 2
+    assert a["stage"] == "earning" and a["earnings"]["revenue"] == biz["price_usd"] and a["earnings"]["sales"] == 1
+    texts = " | ".join(x["text"] for x in a["activity"])
+    for phrase in ("Researched 6 business ideas", "Wrote the business plan", "Wrote the product", "Published the website",
+                   "Sale: $"):
+        assert phrase in texts, texts
+    assert a["now"]["state"] in ("idle", "queued", "working", "waiting") and a["now"]["text"]
+    feed = c.get("/api/activity").json()
+    assert feed and feed[0]["agent"] == "root"
+
+
+def test_live_view_explains_waiting():
+    from app.live import _why
+    assert "free-tier limit" in _why("LimitExceeded: Gemini free-tier rate limit reached; will retry later")
+    assert "approval" in _why("ApprovalRequired: 'send_email_cold' requires owner approval (#3)")
+    assert "key was rejected" in _why("LLMError: ... API key not valid ...")

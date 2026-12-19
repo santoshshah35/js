@@ -13,6 +13,7 @@ import httpx
 from sqlalchemy import select
 
 from app import config
+from app.core import activity
 from app.finance import record
 from app.models import Business, Delivery, Lead
 
@@ -123,6 +124,8 @@ def record_session(s, business: Business, sess: dict) -> bool:
         s.add(Delivery(business_id=business.id, checkout_session_id=sess["id"], email=email))
     if email and not s.scalar(select(Lead).where(Lead.business_id == business.id, Lead.email == email)):
         s.add(Lead(business_id=business.id, email=email, source="checkout", consent=False, stage="won"))
+    activity(s, business.agent_id, "money", f"Sale: ${amount:.2f} for {business.name} (paid via Stripe)",
+             business_id=business.id, amount=amount)
     return True
 
 
