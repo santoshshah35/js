@@ -235,7 +235,12 @@ TOKEN="\$(set -a; . "$HOME_DIR/.env"; printf '%s' "\$ADMIN_TOKEN")"
 URL="http://localhost:$PORT/#token=\$TOKEN"
 if command -v open >/dev/null; then open "\$URL"; else echo "\$URL"; fi
 S
-chmod +x stop.sh start.sh open-dashboard.sh
+cat > status.sh <<S
+#!/bin/bash
+# Plain-language status of the running engine. Prints no secrets.
+cd "$HOME_DIR" && set -a && . ./.env && set +a && exec "$HOME_DIR/tools/venv/bin/python" "$HOME_DIR/code/mac/status.py"
+S
+chmod +x stop.sh start.sh open-dashboard.sh status.sh
 
 for _ in $(seq 1 60); do
   curl -fs "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
@@ -266,5 +271,6 @@ if [[ "$OS" == "Darwin" ]]; then
   info "It starts by itself whenever you log in, and keeps the Mac awake while it runs."
   info "Keep the Mac plugged in. A MacBook with its lid closed still sleeps unless an external display is attached."
   info "To open the dashboard already logged in at any time: $HOME_DIR/open-dashboard.sh"
+  info "To see a plain-language status report:               $HOME_DIR/status.sh"
   "$HOME_DIR/open-dashboard.sh" || true
 fi
