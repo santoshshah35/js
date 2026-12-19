@@ -241,6 +241,20 @@ if command -v caffeinate >/dev/null; then exec caffeinate -i -s "\${CMD[@]}"; el
 RUN
 chmod +x run.sh
 
+cat > open-dashboard.sh <<S
+#!/bin/bash
+# Opens the dashboard already logged in (the password travels in the link's #fragment, which stays in the browser).
+TOKEN="\$(set -a; . "$HOME_DIR/.env"; printf '%s' "\$ADMIN_TOKEN")"
+URL="http://localhost:$PORT/#token=\$TOKEN"
+if command -v open >/dev/null; then open "\$URL"; else echo "\$URL"; fi
+S
+cat > status.sh <<S
+#!/bin/bash
+# Plain-language status of the running engine. Prints no secrets.
+cd "$HOME_DIR" && set -a && . ./.env && set +a && exec "$HOME_DIR/tools/venv/bin/python" "$HOME_DIR/code/mac/status.py"
+S
+chmod +x open-dashboard.sh status.sh
+
 if [[ "$OS" == "Darwin" ]]; then
   PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
   mkdir -p "$HOME/Library/LaunchAgents"
@@ -257,17 +271,32 @@ if [[ "$OS" == "Darwin" ]]; then
   <key>StandardErrorPath</key><string>$HOME_DIR/logs/engine.log</string>
 </dict></plist>
 PL
-  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$PLIST"
   cat > stop.sh <<S
 #!/bin/bash
-launchctl bootout "gui/\$(id -u)/$LABEL" && echo "Engine stopped. Run start.sh to start it again."
+# Stops the engine and waits until macOS has fully unloaded it.
+U="gui/\$(id -u)"
+launchctl bootout "\$U/$LABEL" 2>/dev/null
+for _ in \$(seq 1 20); do launchctl print "\$U/$LABEL" >/dev/null 2>&1 || break; sleep 1; done
+echo "Engine stopped. Run start.sh to start it again."
 S
   cat > start.sh <<S
 #!/bin/bash
-launchctl bootstrap "gui/\$(id -u)" "$PLIST" 2>/dev/null || launchctl kickstart -k "gui/\$(id -u)/$LABEL"
-echo "Engine started: http://localhost:$PORT"
+# (Re)starts the engine. macOS needs a moment to unload the old copy ("Bootstrap failed: 5"
+# means it wasn't finished yet), so wait for that and retry.
+U="gui/\$(id -u)"
+launchctl bootout "\$U/$LABEL" 2>/dev/null
+for _ in \$(seq 1 20); do launchctl print "\$U/$LABEL" >/dev/null 2>&1 || break; sleep 1; done
+for _ in 1 2 3; do
+  if launchctl bootstrap "\$U" "$PLIST" 2>/dev/null; then echo "Engine started: http://localhost:$PORT"; exit 0; fi
+  if launchctl kickstart -k "\$U/$LABEL" 2>/dev/null; then echo "Engine restarted: http://localhost:$PORT"; exit 0; fi
+  sleep 3
+done
+launchctl unload "$PLIST" 2>/dev/null; sleep 2
+if launchctl load -w "$PLIST"; then echo "Engine started: http://localhost:$PORT"; exit 0; fi
+echo "Could not start the engine. Restart the Mac, then run: $HOME_DIR/start.sh"; exit 1
 S
+  chmod +x stop.sh start.sh
+  ./start.sh || die "macOS would not start the engine; restart the Mac and run $HOME_DIR/start.sh"
 else
   # Linux: run in the background now (use a systemd user service for start-on-boot).
   pkill -f "$HOME_DIR/tools/venv/bin/uvicorn" 2>/dev/null || true
@@ -275,19 +304,7 @@ else
   printf '#!/bin/bash\npkill -f "%s/tools/venv/bin/uvicorn" && echo stopped\n' "$HOME_DIR" > stop.sh
   printf '#!/bin/bash\nnohup "%s/run.sh" >>"%s/logs/engine.log" 2>&1 &\necho started\n' "$HOME_DIR" "$HOME_DIR" > start.sh
 fi
-cat > open-dashboard.sh <<S
-#!/bin/bash
-# Opens the dashboard already logged in (the password travels in the link's #fragment, which stays in the browser).
-TOKEN="\$(set -a; . "$HOME_DIR/.env"; printf '%s' "\$ADMIN_TOKEN")"
-URL="http://localhost:$PORT/#token=\$TOKEN"
-if command -v open >/dev/null; then open "\$URL"; else echo "\$URL"; fi
-S
-cat > status.sh <<S
-#!/bin/bash
-# Plain-language status of the running engine. Prints no secrets.
-cd "$HOME_DIR" && set -a && . ./.env && set +a && exec "$HOME_DIR/tools/venv/bin/python" "$HOME_DIR/code/mac/status.py"
-S
-chmod +x stop.sh start.sh open-dashboard.sh status.sh
+chmod +x stop.sh start.sh
 
 for _ in $(seq 1 60); do
   curl -fs "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
