@@ -262,7 +262,7 @@ function render(ov, ts, agents, biz, opps, appr, tasks, txs, notes, pol, aud) {
     ["global_daily_spend_limit", "Global daily spend limit $"], ["approval_threshold", "Approval threshold $"], ["loss_grace_days", "Loss grace period (days)"],
     ["max_loss_per_agent", "Max loss before pause $"], ["max_consecutive_failures", "Max consecutive failures"], ["max_risk_score", "Max risk score (0-10)"]];
   $("policy").innerHTML = fields.map(([k, l]) => `<label>${l}<input type="number" step="any" id="pol-${k}" value="${pol[k]}"></label>`).join("") +
-    [["autonomous_spawning", "Autonomous spawning"], ["require_real_revenue_before_spawn", "Require real revenue before spawning"]]
+    [["full_autonomy", "Full autonomy (no approval prompts for spending or spawning)"], ["autonomous_spawning", "Autonomous spawning"], ["require_real_revenue_before_spawn", "Require real revenue before spawning"]]
       .map(([k, l]) => `<label>${l}<input type="checkbox" id="pol-${k}" ${pol[k] ? "checked" : ""}></label>`).join("");
 
   $("tasks").innerHTML = table([{h: "#", f: t => t.id}, {h: "Agent", f: t => t.agent_id ?? "ceo"}, {h: "Task", f: t => `${esc(t.role)}/${esc(t.kind)}`},

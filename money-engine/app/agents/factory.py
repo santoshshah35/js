@@ -98,7 +98,7 @@ def spawn(s, parent: Agent, *, actor: str = "factory") -> Agent | None:
         audit(s, actor, "spawn_agent", agent_id=parent.id, allowed=False, reasons=reasons)
         return None
     pol = get_policy(s)
-    if pol.new_agent_budget >= pol.approval_threshold:
+    if pol.new_agent_budget >= pol.approval_threshold and not pol.full_autonomy:
         appr = request_approval(s, parent.id, "spawn_agent_over_threshold", amount=pol.new_agent_budget)
         raise ApprovalRequired(appr.id, "new agent budget over approval threshold")
     opp = _pick_niche(s, parent)

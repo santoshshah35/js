@@ -229,6 +229,8 @@ class Policy(Base):
     max_consecutive_failures: Mapped[int] = mapped_column(Integer, default=5)
     autonomous_spawning: Mapped[bool] = mapped_column(Boolean, default=True)
     max_risk_score: Mapped[float] = mapped_column(Float, default=6)  # 0-10, higher = riskier
+    # Full autonomy: no approval prompts for spending or spawning (limits and legal approvals still apply).
+    full_autonomy: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
 

@@ -76,11 +76,22 @@ class Settings:
     # Worker
     tick_seconds: float = field(default_factory=lambda: _float("WORKER_TICK_SECONDS", 30))
 
+    # AUTONOMY=full turns on full autonomy the first time the policy is created (dashboard can change it).
+    autonomy: str = field(default_factory=lambda: _env("AUTONOMY", "supervised"))
+    # Hard ceiling on total spending per day. Set it on the server; the dashboard cannot raise it.
+    hard_daily_spend_cap: float | None = field(default_factory=lambda: float(_env("HARD_DAILY_SPEND_CAP"))
+                                               if _env("HARD_DAILY_SPEND_CAP") else None)
+    # Start a first agent automatically with this budget (USD) when none exists and an AI key is set.
+    auto_start_budget: float = field(default_factory=lambda: _float("AUTO_START_BUDGET", 0))
     embedded_worker: bool = field(default_factory=lambda: _env("EMBEDDED_WORKER", "false").lower() == "true")
 
     def __post_init__(self):
         if self.site_host == "auto":
             self.site_host = "cloudflare_pages" if (self.cloudflare_api_token and self.cloudflare_account_id) else "local"
+
+    def llm_ready(self) -> bool:
+        return self.llm_provider == "mock" or bool(
+            {"anthropic": self.anthropic_api_key, "openai": self.openai_api_key}.get(self.llm_provider))
 
     @property
     def is_production(self) -> bool:

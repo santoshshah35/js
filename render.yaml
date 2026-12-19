@@ -26,6 +26,14 @@ services:
         value: anthropic
       - key: LLM_MODEL
         value: claude-opus-5-5
+      # "God mode": no approval prompts for spending or new agents. The hard cap below always applies,
+      # and cold emails, legal commitments, refunds and account changes still need your approval.
+      - key: AUTONOMY
+        value: full
+      - key: HARD_DAILY_SPEND_CAP   # max USD the whole system may spend per day (AI usage etc.)
+        value: "20"
+      - key: AUTO_START_BUDGET      # first agent starts by itself with this budget once the AI key is set
+        value: "10"
       - key: SITE_HOST
         value: auto            # Cloudflare Pages when both Cloudflare values are set, else this server
       # Secrets: Render asks you for these when you create the Blueprint. Leave blank any you don't have yet.

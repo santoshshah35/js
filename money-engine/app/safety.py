@@ -121,7 +121,7 @@ def authorize_spend(s, agent: Agent, amount: float, category: str, *, actor: str
         deny("agent budget exhausted")
     if spent_today(s) + amount > pol.global_daily_spend_limit:
         deny(f"global daily spend limit ${pol.global_daily_spend_limit:.2f} reached")
-    if amount >= pol.approval_threshold:
+    if amount >= pol.approval_threshold and not pol.full_autonomy:
         approved = s.scalars(select(ApprovalRequest).where(
             ApprovalRequest.agent_id == agent.id, ApprovalRequest.action == "large_payment",
             ApprovalRequest.status == "approved", ApprovalRequest.amount >= amount)).first()

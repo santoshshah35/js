@@ -16,9 +16,24 @@ def get_policy(s) -> Policy:
     p = s.get(Policy, 1)
     if p is None:
         p = Policy(id=1)
+        if config.settings.autonomy == "full":
+            apply_full_autonomy_preset(p)
         s.add(p)
         s.flush()
+    cap = config.settings.hard_daily_spend_cap
+    if cap is not None and p.global_daily_spend_limit > cap:
+        p.global_daily_spend_limit = cap  # the server-side cap always wins
     return p
+
+
+def apply_full_autonomy_preset(p: Policy) -> None:
+    """Hands-off operation: bigger network, no approval prompts for spending or spawning.
+    Spending is still bounded by the daily limits, each agent's budget and HARD_DAILY_SPEND_CAP."""
+    p.full_autonomy = True
+    p.global_daily_spend_limit = config.settings.hard_daily_spend_cap or 20
+    p.max_agents, p.max_depth, p.max_children_per_agent = 20, 3, 3
+    p.spawn_cooldown_hours = 24
+    p.new_agent_budget = 15
 
 
 def get_state(s) -> SystemState:

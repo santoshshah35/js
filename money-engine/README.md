@@ -97,6 +97,17 @@ what they paid for.
 The agents themselves still need a machine that is always on, such as a small VPS or a computer you leave running.
 Cloudflare hosts only the websites.
 
+## Full autonomy ("god mode")
+The Render blueprint sets `AUTONOMY=full`, `HARD_DAILY_SPEND_CAP=20` and `AUTO_START_BUDGET=10`:
+- The first agent starts by itself as soon as the AI key is set.
+- There are no approval prompts for spending or spawning, and the network may grow to 20 agents.
+- Total spending can never exceed the hard daily cap. The cap is set on the server, and the dashboard cannot raise it.
+- Each agent's budget and daily limit still apply, and the emergency stop still works.
+- Cold emails to strangers, legal commitments, refunds, account ownership changes and service businesses that need a
+  person still wait for your approval. These protect you legally, so autonomy never skips them.
+
+You can switch autonomy off on the dashboard (Policy → Full autonomy).
+
 ## Safety controls
 - **Kill switch**: the dashboard's EMERGENCY STOP blocks all spending and task execution and cancels queued tasks.
 - **Spending**: each agent has a daily limit and a total budget. There is also a global daily limit. Any spend ≥ `approval_threshold` needs owner approval.

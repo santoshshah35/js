@@ -96,6 +96,17 @@ def execute(task_id: int) -> str:
             return t.status
 
 
+def auto_start(s) -> None:
+    """Create the first agent automatically (AUTO_START_BUDGET) once the AI key is available."""
+    st = config.settings
+    if st.auto_start_budget <= 0 or not st.llm_ready() or s.scalar(select(Agent.id).limit(1)):
+        return
+    from app.agents import factory
+
+    a = factory.create_agent(s, name="root", budget=st.auto_start_budget)
+    notify(s, f"Started first agent {a.uid} automatically with a ${st.auto_start_budget:.2f} budget.")
+
+
 def tick(max_tasks: int = 10) -> dict:
     with session_scope() as s:
         st = get_state(s)
@@ -103,6 +114,7 @@ def tick(max_tasks: int = 10) -> dict:
         if st.kill_switch:
             return {"kill_switch": True}
         recover_stale(s)
+        auto_start(s)
         ceo.schedule(s)
     ran = []
     for _ in range(max_tasks):

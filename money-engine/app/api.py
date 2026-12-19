@@ -118,6 +118,7 @@ class PolicyIn(BaseModel):
     max_consecutive_failures: int | None = Field(None, ge=1)
     autonomous_spawning: bool | None = None
     max_risk_score: float | None = Field(None, ge=0, le=10)
+    full_autonomy: bool | None = None
 
 
 class ManualTx(BaseModel):
@@ -227,7 +228,7 @@ def _routes(app: FastAPI) -> None:
     @app.post("/api/agents", dependencies=admin)
     def create_root(body: AgentIn):
         st = config.settings
-        if st.is_production and not {"anthropic": st.anthropic_api_key, "openai": st.openai_api_key}.get(st.llm_provider):
+        if st.is_production and not st.llm_ready():
             raise HTTPException(400, f"Add the {st.llm_provider.upper()}_API_KEY environment variable first: "
                                      "agents can't think without it.")
         with session_scope() as s:
@@ -398,6 +399,10 @@ def _routes(app: FastAPI) -> None:
         with session_scope() as s:
             p = get_policy(s)
             changes = body.model_dump(exclude_none=True)
+            cap = config.settings.hard_daily_spend_cap
+            if cap is not None and changes.get("global_daily_spend_limit", 0) > cap:
+                raise HTTPException(400, f"the server's HARD_DAILY_SPEND_CAP is ${cap:.2f}; "
+                                         "change it in the server's environment settings to go higher")
             for k, v in changes.items():
                 setattr(p, k, v)
             if abs(p.reinvest_pct + p.operating_pct + p.owner_pct - 100) > 0.01:
