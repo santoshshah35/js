@@ -244,6 +244,18 @@ done
 curl -fs "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 || die "the engine did not start; see $HOME_DIR/logs/engine.log"
 
 TOKEN_NOW="$(set -a; . ./.env; printf '%s' "$ADMIN_TOKEN")"
+# Make sure the server answering on the port is THIS engine (another program may hold the port).
+CODE="000"
+for _ in $(seq 1 20); do
+  CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN_NOW" "http://127.0.0.1:$PORT/api/overview")"
+  [[ "$CODE" == 200 ]] && break
+  sleep 1
+done
+if [[ "$CODE" != 200 ]]; then
+  OTHER="$(lsof -nP -iTCP:$PORT -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $2}' | sort -u | tr '\n' ' ')"
+  die "another program is using port $PORT (process ID: ${OTHER:-unknown}), so your engine cannot start.
+  Stop it with:  kill ${OTHER:-<process ID>}   then run:  $HOME_DIR/start.sh"
+fi
 say "✅ The AI Money Engine is running"
 info "Dashboard:           http://localhost:$PORT"
 info "Dashboard password:  $TOKEN_NOW   (paste it in the 'Admin token' box, then Save)"
