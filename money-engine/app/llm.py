@@ -103,43 +103,44 @@ class GeminiProvider:
     Uses the newest stable 'flash' model unless GEMINI_MODEL is set."""
     name = "gemini"
     API = "https://generativelanguage.googleapis.com/v1beta"
-    _model_cache: str | None = None
+    _models_cache: list[str] | None = None
     SKIP = ("lite", "image", "tts", "live", "audio", "embedding", "exp", "thinking", "native", "computer")
+    MAX_MODELS_TRIED = 3
 
     def __init__(self):
         if not config.settings.gemini_api_key:
             raise LLMError("GEMINI_API_KEY is not set")
         self.headers = {"x-goog-api-key": config.settings.gemini_api_key}
 
-    def model(self) -> str:
-        if config.settings.gemini_model:
-            return config.settings.gemini_model.removeprefix("models/")
-        if GeminiProvider._model_cache:
-            return GeminiProvider._model_cache
-        r = httpx.get(f"{self.API}/models", headers=self.headers, params={"pageSize": 1000}, timeout=30)
-        if r.status_code >= 400:
-            raise LLMError(f"Gemini model list failed ({r.status_code}): {r.text[:300]}")
-        names = [m["name"].removeprefix("models/") for m in r.json().get("models", [])
-                 if "generateContent" in m.get("supportedGenerationMethods", [])]
-        flash = [n for n in names if "flash" in n and not any(k in n for k in self.SKIP)]
-        if not flash:
-            raise LLMError(f"no Gemini flash model available to this key (set GEMINI_MODEL); saw {names[:10]}")
+    @staticmethod
+    def _rank(n: str):
+        """Stable before preview, then newest version first."""
+        ver = [int(x) for x in re.findall(r"\d+", n.split("flash")[0])] or [0]
+        return ("preview" not in n, ver, "latest" not in n, -len(n))
 
-        def rank(n: str):
-            ver = [int(x) for x in re.findall(r"\d+", n.split("flash")[0])] or [0]
-            return (ver, "preview" not in n, "latest" not in n, -len(n))
-        GeminiProvider._model_cache = max(flash, key=rank)
-        return GeminiProvider._model_cache
+    def models(self) -> list[str]:
+        """Models to try, best first. GEMINI_MODEL pins the first choice."""
+        if GeminiProvider._models_cache is None:
+            r = httpx.get(f"{self.API}/models", headers=self.headers, params={"pageSize": 1000}, timeout=30)
+            if r.status_code >= 400:
+                raise LLMError(f"Gemini model list failed ({r.status_code}): {r.text[:300]}")
+            names = [m["name"].removeprefix("models/") for m in r.json().get("models", [])
+                     if "generateContent" in m.get("supportedGenerationMethods", [])]
+            flash = sorted((n for n in names if "flash" in n and not any(k in n for k in self.SKIP)),
+                           key=self._rank, reverse=True)
+            if not flash and not config.settings.gemini_model:
+                raise LLMError(f"no Gemini flash model available to this key (set GEMINI_MODEL); saw {names[:10]}")
+            GeminiProvider._models_cache = flash
+        pinned = (config.settings.gemini_model or "").removeprefix("models/")
+        return ([pinned] if pinned else []) + [m for m in GeminiProvider._models_cache if m != pinned]
+
+    def model(self) -> str:
+        return self.models()[0]
 
     def _call(self, model: str, body: dict) -> httpx.Response:
         return httpx.post(f"{self.API}/models/{model}:generateContent", headers=self.headers, json=body, timeout=300)
 
-    def complete(self, system: str, prompt: str, schema: dict, purpose: str) -> LLMResult:
-        from app.safety import LimitExceeded
-
-        model = self.model()
-        base = {"systemInstruction": {"parts": [{"text": system}]},
-                "contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+    def _request(self, model: str, base: dict, schema: dict) -> httpx.Response:
         gen = {"maxOutputTokens": GEMINI_MAX_TOKENS}
         r = self._call(model, base | {"generationConfig": gen | {
             "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}}})
@@ -150,14 +151,35 @@ class GeminiProvider:
                 "responseMimeType": "application/json", "responseJsonSchema": schema}})
             if r.status_code == 400:
                 raise LLMError(f"Gemini rejected the request: {first} | {r.text[:300]}")
-        if r.status_code == 404:
-            GeminiProvider._model_cache = None  # model retired: pick a current one next time
-            raise LLMError(f"Gemini model {model} not found; will choose another")
-        if r.status_code == 429:
+        return r
+
+    def complete(self, system: str, prompt: str, schema: dict, purpose: str) -> LLMResult:
+        from app.safety import LimitExceeded
+
+        base = {"systemInstruction": {"parts": [{"text": system}]},
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+        busy, limited = [], []
+        for model in self.models()[:self.MAX_MODELS_TRIED]:
+            r = self._request(model, base, schema)
+            if r.status_code == 404:
+                GeminiProvider._models_cache = None  # model retired: list models again next time
+                continue
+            if r.status_code == 429:      # this model's free quota is used up: another model has its own
+                limited.append(model)
+                continue
+            if r.status_code in (500, 502, 503, 504):  # Google overloaded: try another model
+                busy.append(model)
+                continue
+            if r.status_code >= 400:
+                raise LLMError(f"Gemini request failed ({r.status_code}): {r.text[:400]}")
+            return self._parse(r.json(), model, purpose)
+        if busy:
+            raise LimitExceeded(f"Google's AI is busy right now (high demand on {', '.join(busy)}); will retry later")
+        if limited:
             raise LimitExceeded("Gemini free-tier rate limit reached; will retry later")
-        if r.status_code >= 400:
-            raise LLMError(f"Gemini request failed ({r.status_code}): {r.text[:400]}")
-        body = r.json()
+        raise LLMError("no Gemini model accepted the request")
+
+    def _parse(self, body: dict, model: str, purpose: str) -> LLMResult:
         if (body.get("promptFeedback") or {}).get("blockReason"):
             raise LLMError(f"Gemini blocked the request ({purpose}): {body['promptFeedback']['blockReason']}")
         cand = (body.get("candidates") or [{}])[0]

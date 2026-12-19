@@ -78,7 +78,7 @@ def execute(task_id: int) -> str:
             t = s.get(Task, task_id)
             t.status, t.last_error = "pending", f"{type(e).__name__}: {e}"
             t.attempts = max(0, t.attempts - 1)
-            t.run_after = now() + timedelta(minutes=30)
+            t.run_after = now() + timedelta(minutes=5 if "busy right now" in str(e) else 30)
         return "deferred"
     except Exception as e:  # noqa: BLE001 — any handler error is retried with backoff
         log.error("task %s failed: %s", task_id, traceback.format_exc())

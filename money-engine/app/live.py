@@ -21,6 +21,8 @@ STAGES = ["research", "building", "operating", "earning"]
 
 def _why(error: str | None) -> str:
     e = error or ""
+    if "busy right now" in e or "high demand" in e or "(503)" in e:
+        return "Google's AI is busy right now (high demand); it retries automatically"
     if "rate limit" in e.lower():
         return "the AI's free-tier limit was reached"
     if "ApprovalRequired" in e:

@@ -36,7 +36,7 @@ def gemini(monkeypatch):
     monkeypatch.delenv("LLM_INPUT_PRICE_PER_MTOK", raising=False)
     monkeypatch.delenv("LLM_OUTPUT_PRICE_PER_MTOK", raising=False)
     config.reload_settings()
-    llm.GeminiProvider._model_cache = None
+    llm.GeminiProvider._models_cache = None
     calls = []
     monkeypatch.setattr(llm.httpx, "get", lambda url, headers, params, timeout: (
         calls.append(("GET", url, None)), resp(200, MODELS))[1])
@@ -52,7 +52,7 @@ def test_picks_newest_flash_and_parses_json(gemini, monkeypatch):
     res = llm.get_provider().complete("sys", "hi", {"type": "object"}, "x")
     assert res.data == {"ok": True} and (res.input_tokens, res.output_tokens) == (100, 80)
     url, body = gemini[-1][1], gemini[-1][2]
-    assert url.endswith("/models/gemini-3-flash-preview:generateContent")
+    assert url.endswith("/models/gemini-2.5-flash:generateContent")
     assert body["generationConfig"]["responseFormat"]["text"] == {"mimeType": "APPLICATION_JSON",
                                                                   "schema": {"type": "object"}}
     assert body["systemInstruction"]["parts"][0]["text"] == "sys"
@@ -98,3 +98,37 @@ def test_explicit_model_setting(gemini, monkeypatch):
     monkeypatch.setenv("GEMINI_MODEL", "models/gemini-2.5-flash")
     config.reload_settings()
     assert llm.GeminiProvider().model() == "gemini-2.5-flash"
+
+
+def test_busy_model_falls_back_to_another(gemini, monkeypatch):
+    tried = []
+
+    def post(url, headers, json, timeout):
+        tried.append(url.split("/models/")[1].split(":")[0])
+        return resp(503, {"error": "high demand"}) if len(tried) == 1 else resp(200, OK)
+    monkeypatch.setattr(llm.httpx, "post", post)
+    assert llm.get_provider().complete("s", "p", {}, "x").data == {"ok": True}
+    assert tried == ["gemini-2.5-flash", "gemini-3-flash-preview"]
+
+
+def test_all_busy_defers_without_failing(gemini, monkeypatch):
+    monkeypatch.setattr(llm.httpx, "post", lambda *a, **k: resp(503, {"error": "high demand"}))
+    with pytest.raises(LimitExceeded, match="busy right now"):
+        llm.get_provider().complete("s", "p", {}, "x")
+
+
+def test_busy_task_is_deferred_not_failed(gemini, monkeypatch):
+    from sqlalchemy import select
+
+    from app import worker
+    from app.models import Agent, Task
+    monkeypatch.setattr(llm.httpx, "post", lambda *a, **k: resp(503, {"error": "high demand"}))
+    with session_scope() as s:
+        factory.create_agent(s, name="r", budget=5)
+    worker.tick()
+    with session_scope() as s:
+        t = s.scalars(select(Task).where(Task.kind == "find_opportunities")).one()
+        a = s.scalars(select(Agent)).one()
+        assert t.status == "pending" and t.attempts == 0 and a.consecutive_failures == 0
+        from app.live import live
+        assert "busy right now" in live(s)[0]["now"]["text"]
