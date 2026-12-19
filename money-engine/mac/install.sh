@@ -228,7 +228,14 @@ else
   printf '#!/bin/bash\npkill -f "%s/tools/venv/bin/uvicorn" && echo stopped\n' "$HOME_DIR" > stop.sh
   printf '#!/bin/bash\nnohup "%s/run.sh" >>"%s/logs/engine.log" 2>&1 &\necho started\n' "$HOME_DIR" "$HOME_DIR" > start.sh
 fi
-chmod +x stop.sh start.sh
+cat > open-dashboard.sh <<S
+#!/bin/bash
+# Opens the dashboard already logged in (the password travels in the link's #fragment, which stays in the browser).
+TOKEN="\$(set -a; . "$HOME_DIR/.env"; printf '%s' "\$ADMIN_TOKEN")"
+URL="http://localhost:$PORT/#token=\$TOKEN"
+if command -v open >/dev/null; then open "\$URL"; else echo "\$URL"; fi
+S
+chmod +x stop.sh start.sh open-dashboard.sh
 
 for _ in $(seq 1 60); do
   curl -fs "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
@@ -246,5 +253,6 @@ info "Stop / start:        $HOME_DIR/stop.sh   /   $HOME_DIR/start.sh"
 if [[ "$OS" == "Darwin" ]]; then
   info "It starts by itself whenever you log in, and keeps the Mac awake while it runs."
   info "Keep the Mac plugged in. A MacBook with its lid closed still sleeps unless an external display is attached."
-  command -v open >/dev/null && open "http://localhost:$PORT" || true
+  info "To open the dashboard already logged in at any time: $HOME_DIR/open-dashboard.sh"
+  "$HOME_DIR/open-dashboard.sh" || true
 fi

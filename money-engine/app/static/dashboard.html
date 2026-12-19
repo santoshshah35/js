@@ -118,6 +118,9 @@ const usd = v => (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString(undefined, {m
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtT = t => t ? new Date(t + "Z").toLocaleString() : "—";
 let state = {};
+// "open-dashboard" links carry the token in the #fragment (never sent to the server): store it, then hide it
+const fromLink = new URLSearchParams(location.hash.slice(1)).get("token");
+if (fromLink) { localStorage.setItem("me_token", fromLink); history.replaceState(null, "", location.pathname); }
 $("token").value = localStorage.getItem("me_token") || "";
 function saveToken(){
   // forgive common copy mistakes: spaces, quotes, or the whole "ADMIN_TOKEN='...'" line
